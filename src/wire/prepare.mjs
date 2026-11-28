@@ -134,7 +134,7 @@ function selectionModel(model, effort) {
   const value = typeof model === 'string' ? model : '';
   const requested = typeof effort === 'string' ? effort.trim().toLowerCase() : '';
   if (!requested) return value;
-  if (value === 'gpt-5-6' || value === 'gpt-6') {
+  if (value === 'gpt-5-6' || value === 'gpt-6' || value === 'gpt-6-2') {
     const suffix = {
       low: '-instant',
       medium: '',

@@ -7,6 +7,13 @@ export const shape = {
   picker: 'button[aria-haspopup="menu"][data-composer-navigation-target="reasoning"]',
   toggle: '[role="menu"] [role="menuitem"][data-model-picker-view-toggle="true"]',
   entries: '[role="menuitemradio"]',
+  // The 2026-11 picker keeps both the effort slider and the model list mounted,
+  // hiding one behind an inert track. Only rows outside [inert] are clickable.
+  liveEntries: '[role="menu"] [role="menuitemradio"]:not([inert] *)',
+  effortSlider: '[role="menu"] [data-reasoning-slider="true"]',
+  // The model picker menu is the only menu that owns a power slider.
+  modelMenu: '[role="menu"]:has([data-model-picker-power-slider])',
+  selectedEntry: '[role="menuitemradio"][aria-checked="true"]',
   titles: { 'gpt-6': ['GPT-6'], 'gpt-5-5': ['GPT-5.5'] },
   composer: '#prompt-textarea[contenteditable="true"], textarea, [contenteditable="true"][role="textbox"]',
   send: 'button[data-testid="send-button"], button[aria-label="Send"], button[aria-label="发送"], button[aria-label*="Send prompt"], button[aria-label*="发送消息"]',

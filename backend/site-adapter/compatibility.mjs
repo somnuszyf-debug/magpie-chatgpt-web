@@ -1,5 +1,5 @@
 export const selectionPlans = Object.freeze(Object.fromEntries(
-  [['gpt-5-6', 'GPT-5.6 Sol', '5.6'], ['gpt-6', 'GPT-6', '6']].flatMap(([base, family, version]) =>
+  [['gpt-5-6', 'GPT-5.6 Sol', '5.6'], ['gpt-6', 'GPT-6', '6'], ['gpt-6-2', 'GPT-6.2', '6.2']].flatMap(([base, family, version]) =>
     [
       ['', 'Medium'], ['-instant', 'Instant'], ['-thinking', 'Medium'],
       ['-high', 'High'], ['-extra-high', 'Extra High'], ['-pro', 'Pro'],

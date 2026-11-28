@@ -25,11 +25,22 @@ export async function selectModel(page, slug) {
   if (Object.hasOwn(workSelectionPlans, slug)) return selectWorkModel(page, slug);
   if (Object.hasOwn(unsupportedModels, slug)) return failure('model-unsupported', { slug });
   const plan = Object.hasOwn(selectionPlans, slug) ? selectionPlans[slug] : undefined;
+  const rows = async () => {
+    const live = visible(page, shape.liveEntries);
+    if (await live.count()) return live;
+    const all = visible(page, shape.entries);
+    const count = await all.count();
+    if (!count) return all;
+    // A hidden view stays mounted inside [inert]; clicking those rows is a no-op,
+    // so report nothing and let the caller switch the picker view instead.
+    const hidden = await all.evaluateAll(nodes => nodes.every(node => !!node.closest('[inert]')));
+    return hidden ? live : all;
+  };
   const choose = async entries => {
     const matches = [];
     for (const entry of await entries.all()) if (await entry.getAttribute(shape.modelId) === slug) matches.push(entry);
     if (matches.length > 1) return failure('picker-ambiguous', { slug, count: matches.length });
-    if (matches.length === 1) { await matches[0].click(); return { ok: true }; }
+    if (matches.length === 1) { await matches[0].click({ force: true }); return { ok: true }; }
   };
   const direct = await choose(visible(page, shape.modelRows));
   if (direct) return direct;
@@ -41,16 +52,10 @@ export async function selectModel(page, slug) {
     let toggled = false;
     const deadline = Date.now() + shape.transitionTimeout;
     while (Date.now() < deadline) {
-      const entries = visible(page, shape.entries);
       const machine = await choose(visible(page, shape.modelRows));
       if (machine) return machine;
       const toggle = visible(page, shape.toggle);
-      if (!toggled && await toggle.count()) {
-        await toggle.first().click();
-        toggled = true;
-        await delay(shape.pollInterval);
-        continue;
-      }
+      const entries = await rows();
       if (await entries.count()) {
         const matches = [];
         for (const entry of await entries.all()) {
@@ -60,10 +65,22 @@ export async function selectModel(page, slug) {
         }
         if (matches.length > 1) return failure('picker-ambiguous', { slug, count: matches.length });
         if (matches.length === 1) {
-          await matches[0].click();
+          await matches[0].click({ force: true });
           return plan ? await selectPickerEffort(page, picker, slug, plan) : { ok: true };
         }
+        if (!toggled && await toggle.count()) {
+          await toggle.first().click();
+          toggled = true;
+          await delay(shape.pollInterval);
+          continue;
+        }
         return failure('model-not-offered', { slug, stage: 'model-rows' });
+      }
+      if (!toggled && await toggle.count()) {
+        await toggle.first().click();
+        toggled = true;
+        await delay(shape.pollInterval);
+        continue;
       }
       await delay(shape.pollInterval);
     }
@@ -75,11 +92,11 @@ async function selectPickerEffort(page, picker, slug, plan) {
   // Older pickers offer a base model directly without an effort surface.
   // Only exact base IDs may use that contract; named effort variants must
   // still prove their requested setting.
-  if (['gpt-5-6', 'gpt-6'].includes(slug) && await page.locator('[data-model-picker-power-slider]').count() === 0) return { ok: true };
-  let control = visible(page, '[role="menu"] [data-reasoning-slider="true"]');
+  if (['gpt-5-6', 'gpt-6', 'gpt-6-2'].includes(slug) && await page.locator('[data-model-picker-power-slider]').count() === 0) return { ok: true };
+  const menu = page.locator(shape.modelMenu);
+  const control = menu.locator('[data-reasoning-slider="true"]:not([inert] *)');
   if (!await control.count()) await picker.click();
-  control = visible(page, '[role="menu"] [data-reasoning-slider="true"]');
-  const thumb = page.locator('[role="menu"] [data-model-picker-power-slider] [role="slider"]');
+  const thumb = menu.locator('[data-model-picker-power-slider] [role="slider"]:not([inert] *)');
   if (await control.count() !== 1 || await thumb.count() !== 1) return failure('picker-missing', { component: 'model effort control', selector: '[data-reasoning-slider="true"]' });
   const maximum = Number(await thumb.getAttribute('aria-valuemax'));
   if (!Number.isInteger(maximum) || maximum < 1 || maximum > 5) return failure('model-not-offered', { slug, stage: 'effort-verification' });
@@ -89,10 +106,10 @@ async function selectPickerEffort(page, picker, slug, plan) {
     return failure('model-not-offered', { slug, stage: 'effort-verification' });
   }
   const selectedState = async () => {
-    const selected = page.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"]');
+    const selected = menu.locator(shape.selectedEntry);
     const family = await selected.count() === 1 ? (await selected.textContent()).trim() : '';
     const value = Number(await thumb.getAttribute('aria-valuenow'));
-    const header = (await visible(page, shape.toggle).textContent() ?? '').replace(/\s+/g, '');
+    const header = (await menu.locator('[data-model-picker-view-toggle]').first().textContent() ?? '').replace(/\s+/g, '');
     return { accepted: family === plan.family && value === target && !/unavailable|notavailable|locked|不可用|無法使用|已锁定|已鎖定/i.test(header), value };
   };
   for (let step = 0; step <= 10; step++) {
