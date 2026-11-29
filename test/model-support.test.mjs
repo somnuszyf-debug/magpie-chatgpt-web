@@ -14,6 +14,8 @@ import { requestShape } from '../src/loader.mjs';
 
 const catalogueSlugs = [
   'gpt-5-6', 'gpt-5-6-instant', 'gpt-5-6-thinking',
+  'gpt-6-2', 'gpt-6-2-instant', 'gpt-6-2-thinking', 'gpt-6-2-high',
+  'gpt-6-2-extra-high', 'gpt-6-2-pro',
   'gpt-5.6-sol-wm', 'gpt-6-sol-wm', 'gpt-6-luna-wm', 'gpt-6.1-sol-wm',
   'gpt-5.6-terra-wm', 'gpt-5.6-luna-wm', 'gpt-6-astra-wm', 'gpt-6.1-terra-wm',
   'gpt-5-6-pro', 'gpt-6-pro', 'gpt-5-6-mini', 'gpt-5-6-t-mini', 'research',
@@ -23,7 +25,7 @@ const catalogueSlugs = [
 ];
 
 test('audited catalogue entries have distinct mapped or explicitly unsupported outcomes', async () => {
-  assert.equal(Object.keys(selectionPlans).length, 12);
+  assert.equal(Object.keys(selectionPlans).length, 18);
   assert.equal(Object.keys(workModels).length, 8);
   assert.equal(Object.keys(workSelectionPlans).length, 48);
   assert.equal(workEfforts.length, 6);
@@ -49,9 +51,9 @@ test('audited catalogue entries have distinct mapped or explicitly unsupported o
 });
 
 test('each Web model family exposes every verified effort slot', () => {
-  for (const base of ['gpt-5-6', 'gpt-6']) {
+  for (const [base, version] of [['gpt-5-6', '5.6'], ['gpt-6', '6'], ['gpt-6-2', '6.2']]) {
     assert.deepEqual(
-      Object.entries(selectionPlans).filter(([, plan]) => plan.version === (base === 'gpt-6' ? '6' : '5.6')).map(([, plan]) => plan.effort),
+      Object.entries(selectionPlans).filter(([, plan]) => plan.version === version).map(([, plan]) => plan.effort),
       ['Medium', 'Instant', 'Medium', 'High', 'Extra High', 'Pro'],
     );
   }
@@ -64,14 +66,15 @@ test('each Web model family exposes every verified effort slot', () => {
   }
 });
 
-test('the full account catalogue renders as two Chat and eight Work base families', () => {
+test('the full account catalogue renders as three Chat and eight Work base families', () => {
   const models = describeCatalogue({ models: catalogueSlugs.map(slug => ({ slug, title: slug })) });
   const chat = Object.values(models).filter(model => model.capabilities.reasoning && Object.keys(model.variants ?? {}).length === 5);
   const work = Object.values(models).filter(model => model.capabilities.reasoning && Object.keys(model.variants ?? {}).length === 6);
-  assert.equal(chat.length, 2);
+  assert.equal(chat.length, 3);
   assert.equal(work.length, 8);
-  assert.equal(Object.keys(models).length, 17);
-  for (const slug of ['gpt-5-6-instant', 'gpt-5-6-thinking', 'gpt-5-6-pro', 'gpt-6-instant', 'gpt-6-thinking', 'gpt-6-pro']) {
+  assert.equal(Object.keys(models).length, 18);
+  for (const slug of ['gpt-5-6-instant', 'gpt-5-6-thinking', 'gpt-5-6-pro', 'gpt-6-instant', 'gpt-6-thinking', 'gpt-6-pro',
+    'gpt-6-2-instant', 'gpt-6-2-thinking', 'gpt-6-2-pro']) {
     assert.equal(Object.hasOwn(models, slug), false, slug);
   }
 });
