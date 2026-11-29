@@ -2,7 +2,22 @@
 
 Use your ChatGPT web session as a magpie provider. Sign-in always opens visible Chrome; chat turns run in the background by default. Sign-in lifecycle is live-verified; two consecutive live turns completed on Windows using the same ordinary Chrome session. Site verification can still occur. Turn budget and delivery cadence remain unmeasured. Whole-block replies are acceptable: progressive or token-level streaming is not verified.
 
-Plugin version: `0.5.8`. Historical host verification used: magpie `0.1.3930`; current isolated host regressions use `0.1.4400` (see [release verification status](#release-verification-status) for scope and evidence).
+Plugin version: `0.5.9`. This fork continues from upstream `v0.5.8` (the `0.5.8` live evidence below still applies); `0.5.9` adds only the 2026-11 ChatGPT model-picker compatibility fixes and does not re-run live verification. Historical host verification used: magpie `0.1.3930`; current isolated host regressions use `0.1.4400` (see [release verification status](#release-verification-status) for scope and evidence).
+
+## What this fork changes
+
+Upstream `guanwenpeng2001-bot/magpie-chatgpt-web` `v0.5.8` matches the pre-2026-11 ChatGPT web UI. After that page revamp the upstream selector matched nothing, so model selection and effort selection failed. This fork fixes only that layer and leaves the rest of the provider untouched.
+
+| Changed | Upstream expected | Page now |
+| --- | --- | --- |
+| Model entries | `data-model-id` attribute | `role="menuitemradio"` rows, no attribute |
+| Effort control | 5 slots, `aria-valuemax=4` | 3 slots, `aria-valuemax=2` |
+| Picker view | one flat list | slider view, list only after toggling |
+| DOM | single view | both views coexist, hidden one in `[inert]` |
+
+Files touched: `backend/site-adapter/selectors.mjs`, `backend/site-adapter/index.mjs`, `backend/site-adapter/compatibility.mjs`, `src/wire/prepare.mjs`, `src/models.mjs` (plus the matching `test/model-support.test.mjs` assertions). GPT-6.2 is added to the selection plans and to both `src/models.mjs` allow-lists; without the second allow-list change the model is silently filtered out of the catalogue.
+
+Tracking upstream: `upstream` stays a remote on this checkout, and local work lives on `local-fixes`. Rebase or merge `upstream/main` onto it, then re-tag.
 
 ## Native tools mode
 
@@ -49,10 +64,10 @@ Install magpie, Node.js 20 or later, Google Chrome and Git. No browser or runtim
 
 Get magpie from https://usemagpie.ai or the [magpie releases](https://github.com/yetone/magpie-releases/releases); its sources are at https://github.com/yetone/magpie. On Windows, rename the downloaded `magpie-windows-amd64.exe` to `magpie.exe` and put its folder on PATH. Open a new terminal and run `magpie --version`. If PowerShell reports CommandNotFoundException, fix PATH before continuing. `magpie update` updates magpie itself.
 
-Install the plugin and start sign-in in PowerShell:
+Install the plugin and start sign-in in PowerShell. This fork is required for the 2026-11 ChatGPT web UI: upstream `v0.5.8`'s model picker no longer matches the page.
 
 ```powershell
-magpie plugin add github:guanwenpeng2001-bot/magpie-chatgpt-web#v0.5.8
+magpie plugin add github:somnuszyf-debug/magpie-chatgpt-web#v0.5.9
 magpie plugin login chatgpt-web
 ```
 
@@ -71,7 +86,7 @@ Git installs consume committed source. The installer resolves `playwright-core ~
 Finish active turns, then rerun the published installation command:
 
 ```powershell
-magpie plugin add github:guanwenpeng2001-bot/magpie-chatgpt-web#v0.5.8
+magpie plugin add github:somnuszyf-debug/magpie-chatgpt-web#v0.5.9
 ```
 
 Local `git+file://` installs have a verified upstream magpie **stale-pin** defect (D-167): reinstalling can report success while reusing an older cached checkout because `~/.config/magpie/plugins/bun.lock` still pins the old commit. This is an upstream installer defect, not a plugin runtime bug.

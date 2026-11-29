@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.9 — 2026-11-29
+
+Fork release. Everything below `0.5.8` is upstream work and its live evidence still applies; this release only restores the model picker against the revamped ChatGPT web UI.
+
+- Match model rows by `role="menuitemradio"` instead of the removed `data-model-id` attribute, and click through the `[inert]` hidden view.
+- Read the effort slider as 3 slots (`aria-valuemax=2`: Instant / Medium / High) instead of 5, and scope effort selection to the open model menu.
+- Add `gpt-6-2` to the selection plans, the wire effort suffixes and both `src/models.mjs` allow-lists. Missing the second allow-list entry silently filtered GPT-6.2 out of the catalogue.
+- Cover the GPT-6.2 family in `test/model-support.test.mjs` (18 selection plans, 3 Chat base families, 18 catalogue models).
+- Installation commands, `repository`, `homepage` and `bugs` now point at `somnuszyf-debug/magpie-chatgpt-web`.
+
+Not claimed: no new live verification, no additional effort slots, no change to Native mode, compaction, account handling or the emulated wire protocol.
+
 ## 0.5.8 — 2026-11-18
 
 - Keep account credentials, persistent Chrome profiles and Native model routes bound together. Reauthentication reuses the saved profile; adding an already saved account retains its model route and binds the authenticated browser. Validate the actual session identity while accepting normal NextAuth cookie rotation. Cancellation preserves user pages and cleans up late-created login pages.

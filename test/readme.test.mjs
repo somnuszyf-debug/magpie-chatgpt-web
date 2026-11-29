@@ -23,7 +23,7 @@ test('README failure table covers every pinned public code with condition and re
 });
 
 test('README states the plugin release and host version verified against', () => {
-  assert.match(prose, /Plugin version: `0\.5\.8`/);
+  assert.match(prose, /Plugin version: `0\.5\.9`/);
   assert.match(prose, /Historical host verification used: magpie `0\.1\.3930`/);
 });
 
@@ -154,7 +154,7 @@ test('README discloses privacy boundaries and emulated capabilities', () => {
 test('README documents both published upgrades and the local stale-pin workaround', () => {
   assert.match(prose, /git\+file:\/\/.*stale-pin/);
   assert.match(prose, /magpie plugin rm magpie-chatgpt-web/);
-  assert.match(prose, /magpie plugin add github:guanwenpeng2001-bot\/magpie-chatgpt-web/);
+  assert.match(prose, /magpie plugin add github:somnuszyf-debug\/magpie-chatgpt-web/);
 });
 
 test('README names where magpie comes from and the bare-name PATH requirement', () => {
