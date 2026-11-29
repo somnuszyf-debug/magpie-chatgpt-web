@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { BackendError } from './guard.mjs';
-import { BrowserSupervisor, launchChatBrowserContext } from './browser.mjs';
+import { BrowserSupervisor, clearStaleChallengeCookies, launchChatBrowserContext } from './browser.mjs';
 import { Conversations } from './conversations.mjs';
 import { installHarvest } from './harvest.mjs';
 import * as siteAdapter from './site-adapter/index.mjs';
@@ -359,6 +359,7 @@ export class TurnDriver {
         while (!promptSubmitted) {
           try {
             if (!navigated) {
+              await clearStaleChallengeCookies(context, this.origin);
               await wait(page.goto(workMode || imageMode ? this.origin : `${this.origin}/?temporary-chat=true`, { waitUntil: 'domcontentloaded', timeout: Math.max(1, deadline - this.now()) }));
               navigated = true;
               if (workMode) await wait(this.adapter.initializeWorkPage(page, { budget: Math.max(1, deadline - this.now()) }));

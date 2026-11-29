@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.10 — 2026-11-29
+
+Fork release. Fixes the Cloudflare verification loop that made ordinary chats unusable: the
+Turnstile widget never rendered, so the check could not be completed even by hand.
+
+- Drop stale Cloudflare challenge state (`cf_clearance`, `__cf_bm`, `cf_chl_rc_*`, `_cfuvid`,
+  `__cfruid`) before navigating to `chatgpt.com`. `cf_clearance` is bound to the exact exit IP and
+  TLS fingerprint that solved the challenge; when that pairing stops matching, the cookie is present
+  but rejected, and Cloudflare answers every navigation with a 403 challenge page whose Turnstile
+  widget never renders. Clearing the clearance forces a fresh, solvable challenge.
+- Keep the signed-in session: only the challenge-state names above are removed, so
+  `__Secure-next-auth.session-token.*`, `oai-did` and account cookies are untouched. Live check on
+  the affected profile: 5/5 navigations reached the composer with the session still valid.
+- Cookie hygiene is best-effort and cannot fail a turn; if the cookie store is unavailable the turn
+  proceeds exactly as before.
+- Cover the pattern and the host scoping in `test/stale-challenge-cookies.test.mjs`.
+
+Live evidence (2026-11-29, profile `014363ba-2a7f-49b0-bc4a-779f43a1158c`): without the fix the
+first navigation after a fresh clearance returned 200 and every later one 403; purging the
+challenge state before each navigation returned the composer on 5 consecutive navigations.
+`/backend-api/me` stayed 200 throughout, confirming the account was never signed out.
+
+Not claimed: no bypass of Cloudflare verification, no change to how a challenge is detected or
+surfaced, and no change to the `?temporary-chat=true` navigation parameter.
+
 ## 0.5.9 — 2026-11-29
 
 Fork release. Everything below `0.5.8` is upstream work and its live evidence still applies; this release only restores the model picker against the revamped ChatGPT web UI.

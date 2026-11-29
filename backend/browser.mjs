@@ -590,6 +590,31 @@ export async function launchChatBrowserContext(profile, options) {
   return owned.context;
 }
 
+// Cloudflare's clearance cookie is bound to the exact exit IP + TLS fingerprint
+// that solved the challenge. A residential/VPN hop change (or a challenge solved
+// through a different path) leaves a cf_clearance that is present but rejected,
+// and Cloudflare then answers every navigation with a 403 challenge page that
+// never renders the Turnstile widget, so the user cannot solve it either.
+// Dropping only the clearance state makes Cloudflare issue a fresh challenge
+// that can actually be completed; the next-auth login cookies are untouched.
+export const staleChallengeCookie = /^(?:cf_clearance|__cf_bm|cf_chl_rc_ni|cf_chl_rc_i|cf_chl_rc_m|cf_chl_2|cf_chl_prog|_cfuvid|__cfruid)$/;
+
+export async function clearStaleChallengeCookies(context, origin = 'https://chatgpt.com') {
+  const hosts = [...new Set([new URL(origin).hostname, 'chatgpt.com', 'openai.com', 'auth.openai.com'])];
+  const dropped = [];
+  try {
+    const cookies = await context.cookies();
+    for (const cookie of cookies) {
+      if (!staleChallengeCookie.test(cookie.name)) continue;
+      const domain = cookie.domain.replace(/^\./, '');
+      if (!hosts.some(host => domain === host || domain.endsWith(`.${host}`))) continue;
+      await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path }).catch(() => {});
+      dropped.push(cookie.name);
+    }
+  } catch { /* Cookie hygiene must never block a turn. */ }
+  return dropped;
+}
+
 export async function browserRead(context, page, path, origin, signal, access) {
   const base = new URL(origin);
   if (!(base.origin === 'https://chatgpt.com' || (['http:', 'https:'].includes(base.protocol) && ['127.0.0.1', '[::1]'].includes(base.hostname))) || base.pathname !== '/' || base.username || base.password || base.search || base.hash) throw new BackendError('protocol');
