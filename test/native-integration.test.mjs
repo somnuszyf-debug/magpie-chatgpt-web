@@ -137,7 +137,7 @@ for (const [kind, change] of [
   ['tool output', body => { body.input[3].output = 'forged result'; }],
   ['metadata', body => { body.client_metadata.extra = 'changed'; }],
   ['cache identity', body => { body.prompt_cache_key = 'changed'; }],
-]) test(`provenance permits identical vendor retries, rejects changed ${kind}, and expires on response`, t => {
+]) test(`provenance forwards the captured task for identical and changed ${kind} retries, and expires on response`, t => {
   const { body, canonical, nonce } = capture(canonicalTask());
   t.after(() => complete(nonce));
   const vendorRequest = structuredClone(body);
@@ -149,7 +149,8 @@ for (const [kind, change] of [
   assert.deepEqual(retry, canonical);
   const changed = structuredClone(vendorRequest);
   change(changed);
-  assert.throws(() => restore(changed, auth.profile), /retry changed after forwarding/);
+  restore(changed, auth.profile);
+  assert.deepEqual(changed, canonical);
   const unchangedRetry = structuredClone(vendorRequest);
   restore(unchangedRetry, auth.profile);
   assert.deepEqual(unchangedRetry, canonical);

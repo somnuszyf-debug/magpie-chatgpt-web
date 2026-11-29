@@ -119,12 +119,14 @@ test('merged vendor messages and changed tools cannot replace the canonical loca
   assert.deepEqual(body, {...original(), model:route});
 });
 
-test('a claimed proof cannot replay a different vendor request', t => {
+test('a claimed proof forwards the captured request instead of a changed vendor retry', t => {
   const {body} = routed(t);
   const retry = structuredClone(body);
   restore(body, 'account-a');
+  const canonical = structuredClone(body);
   retry.input[0].content[0].text = 'changed';
-  assert.throws(() => restore(retry, 'account-a'), /retry changed/);
+  restore(retry, 'account-a');
+  assert.deepEqual(retry, canonical);
 });
 
 test('parallel requests keep their own snapshots and never guess a masked nonce', t => {
@@ -185,4 +187,36 @@ test('unsupported origins and protocols cannot reuse supplied private proof', ()
     assert.equal(body.client_metadata[CHECKED], undefined);
     assert.equal(body.input[0][TICKET], undefined);
   }
+});
+
+// Regression for the 2026-11-30 outage: a Codex turn carries 415 tools (~1.6 MB).
+// Filling the byte budget used to drop the nonce, silently disabling native tools
+// and pushing the turn into text conversion, which then failed the context check.
+function bulkToolTurn(index, tools = 415) {
+  const body = original();
+  body.input[0].content[0].text = 'bulk turn ' + index;
+  body.tools = Array.from({length:tools}, (_, i) => ({type:'function', name:`tool_${index}_${i}`,
+    description:'x'.repeat(3900), parameters:{type:'object', properties:{a:{type:'string'}}}}));
+  return body;
+}
+
+test('a finished large turn is reclaimed so the next turn keeps its native proof', t => {
+  const finished = routed(t, bulkToolTurn(0));
+  const live = routed(t, bulkToolTurn(1));
+  assert.equal(live.body.client_metadata[NONCE]?.length, 32);
+  restore(finished.body, 'account-a');
+  const next = routed(t, bulkToolTurn(2));
+  assert.equal(next.body.client_metadata[NONCE]?.length, 32);
+  restore(next.body, 'account-a');
+});
+
+test('60 consecutive 415-tool turns never lose the nonce', t => {
+  const bodies = [];
+  for (let i = 0; i < 60; i++) {
+    const {body} = routed(t, bulkToolTurn(i));
+    assert.equal(body.client_metadata[NONCE]?.length, 32, 'turn ' + i + ' lost its native proof');
+    bodies.push(body);
+    restore(body, 'account-a');
+  }
+  assert.equal(bodies.length, 60);
 });

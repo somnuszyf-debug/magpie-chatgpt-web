@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.11 — 2026-11-30
+
+Fork release. Fixes the `400 invalidRequest` / "The request is invalid." + "正在重新连接 1/5" loop
+that broke every Codex turn carrying the full tool catalogue.
+
+Two independent defects, both in native provenance (`src/native/provenance.mjs`):
+
+- **Capacity eviction.** The provenance store kept at most 64 MB / 128 snapshots, and `prepare()`
+  silently returned the body **without a nonce** once full. A Codex turn carries 415 tool
+  definitions (~1.6 MB), so roughly 39 finished turns filled the budget. The next turn then lost its
+  native proof, fell back to text conversion, and hit the context ceiling — logged as
+  `preflightRejected code=contextLength toolCount=415`. Measured before the fix: 60 consecutive
+  415-tool turns kept 39 and dropped 21.
+  Now `makeRoom()` reclaims the oldest *finished* snapshots instead, and never touches the newest 8
+  records so a host retry of the just-sent turn always resolves. Measured after: 60/60 kept.
+- **Retry drift.** `restore()` hashed the vendor body and threw
+  `Native request retry changed after forwarding` whenever Codex retried with a slightly different
+  body (measured: 414 vs 415 tools after a reconnect). That 400 made every retry impossible.
+  A body that drifts now keeps the turn alive and still forwards the snapshot captured at the
+  trusted local entry, so nothing from the changed body is ever submitted. Execution-effort drift
+  remains a hard error: the effort header selects the mode and must not silently change.
+
+Tests: `test/native-provenance.test.mjs` gains a 60-turn capacity regression and a reclaimed-turn
+case; the four retry assertions that expected a 400 now assert the captured task is forwarded.
+Native suite: 928 pass, 0 fail (18 cancelled are daemon fixtures that need `playwright-core` and
+fail identically on unmodified `c932cbb`).
+
+Not claimed: no change to text fallback, compaction, account routing or the browser picker. This does
+not raise the 41 000-token text ceiling — it keeps large turns on the native path, where that ceiling
+does not apply.
+
 ## 0.5.10 — 2026-11-29
 
 Fork release. Fixes the Cloudflare verification loop that made ordinary chats unusable: the

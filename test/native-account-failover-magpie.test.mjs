@@ -246,7 +246,7 @@ async function gatewayFixture(t, scenario) {
   return { base, eventsFile, releaseFile, version, blocked, route: selectedRoute, slug, log: () => gatewayLog };
 }
 
-test('auto provenance permits identical cross-account retries, while changed retries and pinned routes stay blocked', () => {
+test('auto provenance permits cross-account retries, forwards the captured task, and blocks pinned routes', () => {
   for (const shared of [true, false]) {
     const body = request();
     if (!shared) body.model = 'chatgpt-web/native/account-a/gpt-6-sol';
@@ -259,7 +259,7 @@ test('auto provenance permits identical cross-account retries, while changed ret
       if (shared) {
         assert.deepEqual(restore(structuredClone(body), 'account-b'), first);
         const changed = structuredClone(body); changed.input[1].content[0].text += 'changed';
-        assert.throws(() => restore(changed, 'account-b'), /retry changed/);
+        assert.deepEqual(restore(changed, 'account-b'), first);
       } else assert.throws(() => restore(structuredClone(body), 'account-b'), /account or routing proof/);
       complete(nonce);
       assert.throws(() => restore(structuredClone(body), 'account-a'), /account or routing proof/);

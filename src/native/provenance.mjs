@@ -12,6 +12,8 @@ const CLAIMED_TTL_MS = 60 * 60 * 1000;
 const MAX_RECORDS = 128;
 const MAX_RECORD_BYTES = 32 * 1024 * 1024;
 const MAX_LIVE_BYTES = 64 * 1024 * 1024;
+const PENDING_EVICT_MS = 60 * 1000;
+const RETRY_FLOOR = 8;
 const routePattern = /^native\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9._-]{1,100})$/;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 let liveBytes = 0;
@@ -26,6 +28,24 @@ function prune() {
   for (const [nonce, record] of records) {
     if (now - (record.claimedAt || record.created) > (record.claimed ? CLAIMED_TTL_MS : PENDING_TTL_MS)) forget(nonce);
   }
+}
+// Codex turns carry the full tool catalogue (measured: 415 tools, ~1.6 MB), so a
+// handful of finished turns can fill the byte budget long before their TTL. Dropping
+// the nonce for a live request silently disables native tools and pushes the turn
+// into text conversion, which then fails the context check. Reclaim finished turns
+// instead; a retry of an evicted turn is seconds old, never the oldest record.
+function makeRoom(bytes) {
+  const fits = () => records.size < MAX_RECORDS && liveBytes + bytes <= MAX_LIVE_BYTES;
+  if (fits()) return true;
+  const entries = [...records.entries()];
+  // Never reclaim the newest records: a host retry targets the turn it just sent.
+  const floor = Math.max(0, entries.length - RETRY_FLOOR);
+  for (let i = 0; i < floor && !fits(); i++) if (entries[i][1].claimed) forget(entries[i][0]);
+  const now = Date.now();
+  for (let i = 0; i < floor && !fits(); i++) {
+    if (now - entries[i][1].created > PENDING_EVICT_MS) forget(entries[i][0]);
+  }
+  return fits();
 }
 function canonical(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -67,12 +87,15 @@ export function prepare(body, ctx = {}, provider = PROVIDER) {
   const route = body.model.slice(activeProvider.length + 1);
   if (!routePattern.test(route) || !Array.isArray(body.input)) return body;
   prune();
-  if (records.size >= MAX_RECORDS) return body;
   if (!object(body.client_metadata)) body.client_metadata = {};
   let encoded;
   try { validate(body); encoded = JSON.stringify({...body, model:route}); } catch { return body; }
   const bytes = Buffer.byteLength(encoded);
-  if (bytes > MAX_RECORD_BYTES || liveBytes + bytes > MAX_LIVE_BYTES) return body;
+  if (bytes > MAX_RECORD_BYTES) return body;
+  if (!makeRoom(bytes)) {
+    console.warn('[chatgpt-web] native_provenance_full ' + JSON.stringify({ records: records.size, liveBytes, bytes }));
+    return body;
+  }
   const nonce = randomBytes(16).toString('hex');
   records.set(nonce, {created:Date.now(), provider:activeProvider, route, bytes, snapshot:JSON.parse(encoded), claimed:false});
   liveBytes += bytes;
@@ -110,8 +133,20 @@ export function restore(body, profile, provider = PROVIDER, { headerEffort } = {
   // select execution mode. Bind that choice (including absence) to this nonce.
   const boundHeaderEffort = record.snapshot.reasoning?.effort == null ? headerEffort ?? null : null;
   const digest = createHash('sha256').update(canonical({ body, headerEffort: boundHeaderEffort })).digest('hex');
-  if (record.claimed && record.digest !== digest) throw new Error('Native request retry changed after forwarding');
-  if (!record.claimed) { record.claimed = true; record.claimedAt = Date.now(); record.digest = digest; }
+  if (!record.claimed) { record.claimed = true; record.claimedAt = Date.now(); record.digest = digest; record.boundEffort = boundHeaderEffort; }
+  // The effort header selects execution mode when the canonical request has no
+  // reasoning effort. A retry that flips it would silently change the mode, so
+  // that stays a hard error. Body drift does not: see below.
+  else if (record.boundEffort !== boundHeaderEffort) {
+    throw new Error('Native request retry changed execution effort');
+  } else if (record.digest !== digest) {
+    record.drift = (record.drift ?? 0) + 1;
+    if (record.drift <= 3) console.warn('[chatgpt-web] native_provenance_retry_drift ' + JSON.stringify({ drift: record.drift }));
+  }
+  // Magpie re-derives the vendor body on every attempt, so a host retry can differ
+  // from the first attempt (measured: 414 vs 415 tools after a reconnect). Keep the
+  // turn alive: the snapshot below is still the request captured at the trusted
+  // local entry, so nothing from the changed body is submitted.
   // Magpie can translate protocols, merge messages, lift additional_tools,
   // rewrite tool_search and cache keys, or mask local paths. Item tickets cannot
   // survive those transforms. Forward the exact request captured at the trusted

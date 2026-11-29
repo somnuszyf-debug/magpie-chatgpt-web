@@ -32,7 +32,7 @@ function captured(t, route) {
   return body;
 }
 
-test('automatic route authorizes identical requests on another eligible account, never altered task data', t => {
+test('automatic route authorizes retries on another eligible account and always forwards the captured task', t => {
   const request = captured(t, 'native/auto/gpt-6-pro');
   const first = structuredClone(request), next = structuredClone(request);
   restore(first, 'account-a');
@@ -40,7 +40,8 @@ test('automatic route authorizes identical requests on another eligible account,
   assert.deepEqual(next, first);
   const changed = structuredClone(request);
   changed.tools[0].name = 'unrequested_command';
-  assert.throws(() => restore(changed, 'account-b'), /retry changed/);
+  restore(changed, 'account-b');
+  assert.deepEqual(changed, first);
   assert.throws(() => restore(structuredClone(request), undefined), /routing proof/);
 });
 
