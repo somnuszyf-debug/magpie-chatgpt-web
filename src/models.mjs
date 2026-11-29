@@ -11,7 +11,7 @@ export function describeCatalogue(catalogue, table = compatibilityTable) {
   for (const model of models) titles.set(model.title, (titles.get(model.title) ?? 0) + 1);
   const result = Object.fromEntries(models.sort((left, right) => Number(right.slug === 'auto') - Number(left.slug === 'auto')).map(model => {
     const { slug, title } = model;
-    if (Object.hasOwn(selectionPlans, slug) && !['gpt-5-6', 'gpt-6'].includes(slug)) return [slug, null];
+    if (Object.hasOwn(selectionPlans, slug) && !['gpt-5-6', 'gpt-6', 'gpt-6-2'].includes(slug)) return [slug, null];
     const annotation = Object.hasOwn(table, slug) ? table[slug] : {};
     const imageMimeTypes = model.product_features?.attachments?.image_mime_types;
     const imageOk = annotation.imageOk === true || (
@@ -27,7 +27,7 @@ export function describeCatalogue(catalogue, table = compatibilityTable) {
     }];
   }).filter(([, model]) => model));
   const chatVariants = Object.fromEntries(['low', 'medium', 'high', 'xhigh', 'max'].map(level => [level, {}]));
-  for (const slug of ['gpt-5-6', 'gpt-6']) {
+  for (const slug of ['gpt-5-6', 'gpt-6', 'gpt-6-2']) {
     if (!result[slug]) continue;
     result[slug].capabilities.reasoning = true;
     result[slug].variants = chatVariants;
