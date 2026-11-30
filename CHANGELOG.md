@@ -8,11 +8,11 @@ catalogue.
 
 - **Tool compaction now escalates to level 8.** The browser text path (`/v1/messages`) puts the whole
   tool catalogue into the prepared prompt, and the previous ladder stopped at level 4. Measured on a
-  real turn: system prompt 56,313 tokens (the
-  operator's 138 KB `AGENTS.md`) plus 416 tools at level 4 = 124,049 tokens → 189,286 total.
+  real turn: system prompt 56,313 tokens (the operator's 138 KB `AGENTS.md`, of which 56,299 is the
+  Magpie Library block) plus 416 tools ≈ 10,000 tokens each way at level 4 → 131,151 estimated total.
   New levels: 5–6 keep required keys plus types, 7 keeps names + required keys + types, 8 keeps
-  names + required keys only. Same turn at level 8 = 85,536 tokens, under the 90,000 ceiling.
-  The host still validates arguments against the complete schema, so a wrong guess is a local tool
+  names + required keys only. Same shape at level 8 = 84,853 tokens, under the 90,000 ceiling. The
+  host still validates arguments against the complete schema, so a wrong guess is a local tool
   error, never a malformed upstream request.
 - **Compaction stops at the first shape that fits.** The ladder now breaks once the estimate drops
   below 95% of the limit instead of always running to the top level, so ordinary turns keep full
