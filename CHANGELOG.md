@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.12 — 2026-11-30
+
+Fork release. Fixes the `131151 input tokens` / `90000-token conservative ChatGPT Web reasoning
+browser context ceiling` rejection on turns that fall back to the text path with a very large tool
+catalogue.
+
+- **Tool compaction now escalates to level 8.** The text fallback expands every tool definition, and
+  the previous ladder stopped at level 4. Measured on a real turn: system prompt 56,313 tokens (the
+  operator's 138 KB `AGENTS.md`) plus 416 tools at level 4 = 124,049 tokens → 189,286 total.
+  New levels: 5–6 keep required keys plus types, 7 keeps names + required keys + types, 8 keeps
+  names + required keys only. Same turn at level 8 = 85,536 tokens, under the 90,000 ceiling.
+  The host still validates arguments against the complete schema, so a wrong guess is a local tool
+  error, never a malformed upstream request.
+- **Compaction stops at the first shape that fits.** The ladder now breaks once the estimate drops
+  below 95% of the limit instead of always running to the top level, so ordinary turns keep full
+  tool descriptions.
+- **Preflight diagnostics carry a token breakdown.** `preflightRejected` now logs `usage` (system,
+  history, tool schema, images, reserve, compaction level, tool count) — counts only, never prompt
+  or schema text.
+
+Not claimed: this fixes the **text fallback** path only. Why the native path was not used for that
+turn (`runtime.health()` / daemon state) is still uninvestigated; the 0.5.11 provenance fixes are
+untouched and still in effect.
+
+Tests: `test/loader-usage.test.mjs` gains a regression with 416 tools plus a 56k-token system prompt;
+`test/usage-context.test.mjs` and the tool-protocol suites pass. Full suite: 1662 pass, 22 fail, 18
+cancelled — all 22 failures are `Cannot find package 'playwright-core'` in browser/daemon fixtures
+and fail identically on the unmodified baseline.
+
 ## 0.5.11 — 2026-11-30
 
 Fork release. Fixes the `400 invalidRequest` / "The request is invalid." + "正在重新连接 1/5" loop

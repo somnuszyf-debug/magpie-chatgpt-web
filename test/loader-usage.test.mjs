@@ -224,6 +224,49 @@ test('a large tool catalogue is compacted dynamically before dispatch and keeps 
   });
 });
 
+test('a 416-tool Codex catalogue plus a 56k system prompt still fits after deep compaction', async () => {
+  const system = 'Host rules line. '.repeat(3200);
+  const properties = Object.fromEntries(Array.from({ length: 14 }, (_, index) => [
+    `param_${index}_name`,
+    { type: index % 3 === 0 ? 'number' : 'string', description: 'Verbose host guidance. '.repeat(12) },
+  ]));
+  const required = Object.keys(properties).slice(0, 4);
+  const tools = Array.from({ length: 416 }, (_, index) => ({
+    name: `host_tool_${index}`,
+    description: `Detailed host tool guidance for tool ${index}. `.repeat(20),
+    input_schema: { type: 'object', properties, required, additionalProperties: false },
+  }));
+  let command;
+  const load = makeLoader({
+    bridge: {
+      async open(value) {
+        command = value;
+        return upstream('ok');
+      },
+    },
+    profileRoot: '.',
+  });
+  const client = await load(auth);
+  const response = await client.fetch('https://chatgpt-web.invalid/v1/messages', {
+    method: 'POST',
+    body: JSON.stringify(request({
+      model: 'gpt-6',
+      system,
+      messages: [{ role: 'user', content: 'Inspect everything.' }],
+      tools,
+    })),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(command.promptTools.length, 416);
+  assert.ok(command.toolCompaction.level > 4, 'deep levels must be reachable');
+  assert.ok(command.usageEstimate.inputTokens < command.usageEstimate.contextLimit);
+  const sample = command.promptTools.find(tool => tool.name === 'host_tool_0');
+  assert.deepEqual(sample.input_schema.required, required);
+  assert.deepEqual(Object.keys(sample.input_schema.properties), required);
+  assert.deepEqual(command.tools[0].input_schema.required, required);
+  assert.equal(Object.keys(command.tools[0].input_schema.properties).length, 14);
+});
+
 test('a compacted all-tool catalogue that still exceeds context fails before browser dispatch', async () => {
   const properties = Object.fromEntries(Array.from({ length: 18 }, (_, index) => [
     `property_${index}_${'x'.repeat(80)}`,

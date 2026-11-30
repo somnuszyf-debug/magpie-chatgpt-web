@@ -108,13 +108,16 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
           }
           const prepared = prepare(request, init.headers ?? (resource instanceof Request ? resource.headers : undefined));
           let inputEstimate = estimatePreparedInput(prepared);
-          for (const level of [1, 2, 3, 4]) {
+          // Escalate only as far as needed: level 8 keeps names plus required keys, which is the
+          // last shape that still lets the model pick an action before the host validates it.
+          for (const level of [1, 2, 3, 4, 5, 6, 7, 8]) {
             if (!prepared.tools?.length || prepared.promptTools?.length === 0 ||
                 inputEstimate.inputTokens < Math.floor(inputEstimate.contextLimit * 0.5)) break;
             prepared.promptTools = compactToolDefinitions(prepared.tools, level);
             prepared.toolCompaction = { level, toolCount: prepared.tools.length, exposedToolCount: prepared.tools.length };
             prepared.prompt = compile(prepared);
             inputEstimate = estimatePreparedInput(prepared);
+            if (inputEstimate.inputTokens < Math.floor(inputEstimate.contextLimit * 0.95)) break;
           }
           prepared.usageEstimate = inputEstimate;
           assertPreparedInputFits(prepared, inputEstimate);
@@ -199,9 +202,11 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
             ? new BackendError('upstream')
             : failure instanceof BackendError ? failure : new BackendError('upstream');
           if (preflight) {
+            const usage = error.code === 'contextLength' && error.usage;
             console.error(JSON.stringify({
               event: 'preflightRejected',
               shape: requestShape(request, error.code, error.diagnostic),
+              ...(usage ? { usage } : {}),
             }));
             try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'error', message: 'preflightRejected ' + JSON.stringify(requestShape(request, error.code, error.diagnostic)) } }); } catch {}
           }

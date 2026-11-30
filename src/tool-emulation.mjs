@@ -176,10 +176,56 @@ function compactSchemaForPrompt(schema, level, depth = 0) {
   return summary;
 }
 
+// Last-resort shapes. A Codex turn can carry 400+ tool definitions, and the host system prompt
+// may already fill most of the browser text budget, so schema prose has to go entirely before a
+// turn is refused. Required keys stay visible because the host validates the full schema anyway.
+function requiredOnlySchema(schema, { types }) {
+  const properties = object(schema?.properties) ? schema.properties : {};
+  const required = Array.isArray(schema?.required) ? schema.required.filter(key => typeof key === 'string') : [];
+  const summary = { type: 'object', properties: {}, ...(required.length ? { required: [...required] } : {}) };
+  for (const key of required) {
+    const child = properties[key];
+    summary.properties[key] = types && typeof child?.type === 'string' ? { type: child.type } : {};
+  }
+  if (schema?.additionalProperties === false || schema?.additionalProperties === true) {
+    summary.additionalProperties = schema.additionalProperties;
+  }
+  return summary;
+}
+
+// Level 7 drops per-tool descriptions; level 8 drops the per-property type map as well and leaves
+// only names plus required keys. The host still validates arguments against the complete schema,
+// so a rejected guess is a local tool error, never a malformed upstream request.
+function namesOnlySchema(schema, { keepTypes }) {
+  const required = Array.isArray(schema?.required) ? schema.required.filter(key => typeof key === 'string') : [];
+  if (!keepTypes) return { type: 'object', properties: {}, ...(required.length ? { required: [...required] } : {}) };
+  const properties = object(schema?.properties) ? schema.properties : {};
+  const typed = Object.fromEntries(required.map(key => [
+    key,
+    typeof properties[key]?.type === 'string' ? { type: properties[key].type } : {},
+  ]));
+  return { type: 'object', properties: typed, ...(required.length ? { required: [...required] } : {}) };
+}
+
 // Keep the exact tool set and descriptions the model needs to choose an action, but reduce
 // verbose prose and constraints that are only for parser-side validation. The outer Agent still
 // validates each returned argument against the original, complete schema.
 export function compactToolDefinitions(tools, level = 1) {
+  if (level >= 7) {
+    return tools.map(tool => ({
+      name: tool.name,
+      input_schema: namesOnlySchema(tool.input_schema, { keepTypes: level === 7 }),
+    }));
+  }
+  if (level >= 5) {
+    return tools.map(tool => ({
+      name: tool.name,
+      description: level >= 6 ? undefined : typeof tool.description === 'string'
+        ? tool.description.replace(/\s+/g, ' ').trim().slice(0, 48)
+        : undefined,
+      input_schema: requiredOnlySchema(tool.input_schema, { types: true }),
+    }));
+  }
   const descriptionLimit = level >= 4 ? 64 : level >= 3 ? 100 : level >= 2 ? 160 : 320;
   return tools.map(tool => ({
     name: tool.name,

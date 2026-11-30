@@ -105,7 +105,7 @@ export function estimatePreparedInput(prepared) {
 // schemas. The component counts are diagnostics and must not be added to it again.
 export function assertPreparedInputFits(prepared, estimate = estimatePreparedInput(prepared)) {
   if (estimate.inputTokens < estimate.contextLimit) return estimate;
-  throw new BackendError('contextLength', {
+  const error = new BackendError('contextLength', {
     values: {
       estimated: estimate.inputTokens,
       limit: estimate.contextLimit,
@@ -113,4 +113,18 @@ export function assertPreparedInputFits(prepared, estimate = estimatePreparedInp
       model: typeof prepared?.model === 'string' ? prepared.model : 'unknown',
     },
   });
+  // Counts only: the preflight log must never carry prompt, schema or tool text.
+  error.usage = {
+    inputTokens: estimate.inputTokens,
+    promptTokens: estimate.promptTokens,
+    systemTokens: estimate.systemTokens,
+    historyTokens: estimate.historyTokens,
+    toolSchemaTokens: estimate.toolSchemaTokens,
+    imageTokens: estimate.imageTokens,
+    platformReserveTokens: estimate.platformReserveTokens,
+    contextLimit: estimate.contextLimit,
+    toolCompaction: prepared?.toolCompaction?.level ?? 0,
+    toolCount: prepared?.tools?.length ?? 0,
+  };
+  throw error;
 }
