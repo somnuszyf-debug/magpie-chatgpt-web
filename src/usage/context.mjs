@@ -4,6 +4,7 @@ import {
   wireModels,
   workSelectionPlans,
 } from '../../backend/site-adapter/compatibility.mjs';
+import { estimateTextTokens } from './tokenizer.mjs';
 
 // These ceilings include the hidden product reserve below. They follow the measured browser
 // boundaries used by the reference adapter, with unknown/automatic modes kept on the smallest
@@ -14,26 +15,16 @@ export const CHATGPT_WEB_PRO_CONTEXT_LIMIT = 111_001;
 export const CHATGPT_WEB_PLATFORM_RESERVE_TOKENS = 8_192;
 export const CHATGPT_WEB_IMAGE_RESERVE_TOKENS = 4_096;
 export const CHATGPT_WEB_ORIGINAL_IMAGE_RESERVE_TOKENS = 8_192;
+// The browser also refuses a turn whose composer text exceeds a character
+// ceiling that is independent of the token window: a tool catalogue can pass
+// the 90K token check and still be refused because its JSON is too long.
+export const CHATGPT_WEB_INSTANT_COMPOSER_CHARS = 211_256;
+export const CHATGPT_WEB_REASONING_COMPOSER_CHARS = 500_000;
+export const CHATGPT_WEB_PRO_COMPOSER_CHARS = 500_000;
+export const CHATGPT_WEB_PRO_MAX_COMPOSER_CHARS = 1_635_000;
 
-/**
- * Local pre-tokenizer estimate. It intentionally over-counts ordinary ASCII and CJK-heavy text:
- * no browser or quota tokenizer is exposed. The complete string is measured once so chunking
- * cannot hide a token boundary.
- */
-export function estimateTextTokens(text) {
-  if (typeof text !== 'string' || text.length === 0) return 0;
-  let utf8Bytes = 0;
-  let nonAsciiCodePoints = 0;
-  for (const character of text) {
-    const codePoint = character.codePointAt(0);
-    if (codePoint <= 0x7f) utf8Bytes += 1;
-    else {
-      utf8Bytes += codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
-      nonAsciiCodePoints += 1;
-    }
-  }
-  return Math.ceil(utf8Bytes / 3) + Math.ceil(nonAsciiCodePoints / 2);
-}
+// Re-exported so callers keep one import site for token accounting.
+export { estimateTextTokens };
 
 function requestModelSlug(model) {
   const value = typeof model === 'string' ? model : '';
@@ -48,12 +39,14 @@ export function resolveChatGptWebContextLimit(model) {
     return {
       limit: CHATGPT_WEB_PRO_CONTEXT_LIMIT,
       kind: 'ChatGPT Pro model browser',
+      composerChars: CHATGPT_WEB_PRO_COMPOSER_CHARS,
     };
   }
   if (plan?.effort === 'Instant') {
     return {
       limit: CHATGPT_WEB_INSTANT_CONTEXT_LIMIT,
       kind: 'conservative ChatGPT Web Instant browser',
+      composerChars: CHATGPT_WEB_INSTANT_COMPOSER_CHARS,
     };
   }
   if (plan || Object.hasOwn(workSelectionPlans, originalSlug)) {
@@ -62,11 +55,13 @@ export function resolveChatGptWebContextLimit(model) {
       kind: Object.hasOwn(workSelectionPlans, originalSlug)
         ? 'conservative ChatGPT Web Work browser'
         : 'conservative ChatGPT Web reasoning browser',
+      composerChars: CHATGPT_WEB_REASONING_COMPOSER_CHARS,
     };
   }
   return {
     limit: CHATGPT_WEB_INSTANT_CONTEXT_LIMIT,
     kind: 'conservative ChatGPT Web page-default browser',
+    composerChars: CHATGPT_WEB_INSTANT_COMPOSER_CHARS,
   };
 }
 
@@ -97,6 +92,9 @@ export function estimatePreparedInput(prepared) {
     platformReserveTokens: CHATGPT_WEB_PLATFORM_RESERVE_TOKENS,
     contextLimit: context.limit,
     contextLimitKind: context.kind,
+    // The composer ceiling is a character count, not a token count.
+    promptChars: prompt.length,
+    composerCharLimit: context.composerChars,
     estimated: true,
   };
 }
@@ -104,18 +102,23 @@ export function estimatePreparedInput(prepared) {
 // `promptTokens` is the prepared browser text and already contains system, history and tool
 // schemas. The component counts are diagnostics and must not be added to it again.
 export function assertPreparedInputFits(prepared, estimate = estimatePreparedInput(prepared)) {
-  if (estimate.inputTokens < estimate.contextLimit) return estimate;
+  if (estimate.inputTokens < estimate.contextLimit &&
+      !(estimate.composerCharLimit && estimate.promptChars >= estimate.composerCharLimit)) return estimate;
+  const overChars = estimate.composerCharLimit && estimate.promptChars >= estimate.composerCharLimit;
   const error = new BackendError('contextLength', {
     values: {
-      estimated: estimate.inputTokens,
-      limit: estimate.contextLimit,
+      estimated: overChars ? estimate.promptChars : estimate.inputTokens,
+      limit: overChars ? estimate.composerCharLimit : estimate.contextLimit,
       limitKind: estimate.contextLimitKind,
       model: typeof prepared?.model === 'string' ? prepared.model : 'unknown',
+      unit: overChars ? 'characters' : 'tokens',
     },
   });
   // Counts only: the preflight log must never carry prompt, schema or tool text.
   error.usage = {
     inputTokens: estimate.inputTokens,
+    promptChars: estimate.promptChars,
+    composerCharLimit: estimate.composerCharLimit,
     promptTokens: estimate.promptTokens,
     systemTokens: estimate.systemTokens,
     historyTokens: estimate.historyTokens,

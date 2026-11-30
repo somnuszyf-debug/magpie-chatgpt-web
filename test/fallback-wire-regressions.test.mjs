@@ -35,15 +35,32 @@ test('an unmatched partial stop is released at completion', async () => {
   assert.equal(result.stop_reason, 'end_turn');
 });
 
-for (const chunks of [['abcdefg'], ['a', 'bc', 'def', 'g']]) test(`max_tokens is independent of chunking: ${chunks.length}`, async () => {
-  const result = await reconstruct(translate(frames(chunks), prepare(request({ max_tokens: 2 }))));
-  assert.equal(result.content[0].text, 'abcdef');
+// `max_tokens` is a token budget, so the assertions describe the budget
+// invariant instead of a character count: the kept text is a prefix, it fits,
+// it is maximal, and chunk boundaries do not change the result.
+const truncationText = 'one two three four five six seven eight nine ten';
+const truncationBudget = 4;
+function assertTokenBounded(text, budget) {
+  assert.ok(estimateTextTokens(text) <= budget, `${JSON.stringify(text)} must fit ${budget} tokens`);
+  const longer = truncationText.slice(0, text.length + 1);
+  assert.ok(
+    longer.length === text.length || estimateTextTokens(longer) > budget,
+    'the kept prefix must be maximal',
+  );
+}
+
+for (const chunks of [[truncationText], [...truncationText]]) test(`max_tokens is independent of chunking: ${chunks.length === 1 ? 1 : chunks.length}`, async () => {
+  const result = await reconstruct(translate(frames(chunks), prepare(request({ max_tokens: truncationBudget }))));
+  const text = result.content[0].text;
+  assert.ok(truncationText.startsWith(text));
+  assertTokenBounded(text, truncationBudget);
   assert.equal(result.stop_reason, 'max_tokens');
-  assert.equal(result.usage.output_tokens, 2);
+  assert.equal(result.usage.output_tokens, estimateTextTokens(text));
 });
 
 test('max_tokens preserves Unicode code points and wins over a later stop', async () => {
-  const result = await reconstruct(translate(frames(['😀中END']), prepare(request({ max_tokens: 3, stop_sequences: ['END'] }))));
+  const result = await reconstruct(translate(frames(['😀中END']), prepare(request({ max_tokens: 1, stop_sequences: ['END'] }))));
+  // One token must not split the surrogate pair.
   assert.equal(result.content[0].text, '😀');
   assert.equal(result.stop_reason, 'max_tokens');
   assert.equal(result.stop_sequence, null);

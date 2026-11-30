@@ -207,6 +207,20 @@ function namesOnlySchema(schema, { keepTypes }) {
   return { type: 'object', properties: typed, ...(required.length ? { required: [...required] } : {}) };
 }
 
+// Level 9 keeps the argument names the model must produce but drops even their
+// types: a Codex turn can leave only a few thousand tokens of headroom once the
+// system prompt and history are counted. Names still have to survive, otherwise
+// the model cannot name a single argument; the host validates the real types
+// when the call comes back.
+function bareSchema(schema) {
+  const required = Array.isArray(schema?.required) ? schema.required.filter(key => typeof key === 'string') : [];
+  return {
+    type: 'object',
+    properties: Object.fromEntries(required.map(key => [key, {}])),
+    ...(required.length ? { required: [...required] } : {}),
+  };
+}
+
 // Keep the exact tool set and descriptions the model needs to choose an action, but reduce
 // verbose prose and constraints that are only for parser-side validation. The outer Agent still
 // validates each returned argument against the original, complete schema.
@@ -234,6 +248,71 @@ export function compactToolDefinitions(tools, level = 1) {
       : undefined,
     input_schema: compactSchemaForPrompt(tool.input_schema, level),
   }));
+}
+
+// Responses-API tool shapes (namespace/function/custom/tool_search) that the native browser
+// transport submits verbatim. A Codex turn carries 400+ tools and ~1.6 MB of schema text; the
+// browser composer and the reference adapter's own context guard both reject that volume, so the
+// native path needs the same escalation the text path already had. Names and required argument
+// keys always survive: the host still validates arguments against the complete original schema.
+function compactDescription(tool, level) {
+  const description = typeof tool?.description === 'string'
+    ? tool.description.replace(/\s+/g, ' ').trim()
+    : '';
+  if (!description || level >= 6) return {};
+  return { description: description.slice(0, level >= 5 ? 48 : level >= 4 ? 64 : level >= 3 ? 100 : level >= 2 ? 160 : 320) };
+}
+
+function compactParameterSchema(schema, level) {
+  if (!object(schema)) return schema ?? { type: 'object', properties: {} };
+  if (level >= 9) return bareSchema(schema);
+  if (level >= 7) return namesOnlySchema(schema, { keepTypes: true });
+  if (level >= 5) return requiredOnlySchema(schema, { types: true });
+  return compactSchemaForPrompt(schema, level);
+}
+
+export function compactResponsesTool(tool, level = 1) {
+  if (!object(tool) || typeof tool.type !== 'string') return tool;
+  if (tool.type === 'namespace') {
+    return {
+      type: 'namespace',
+      name: tool.name,
+      ...compactDescription(tool, level),
+      ...(Array.isArray(tool.tools) ? { tools: tool.tools.map(child => compactResponsesTool(child, level)) } : {}),
+    };
+  }
+  if (tool.type === 'function') {
+    return {
+      type: 'function',
+      name: tool.name,
+      ...compactDescription(tool, level),
+      parameters: compactParameterSchema(tool.parameters, level),
+      ...(tool.strict === undefined ? {} : { strict: tool.strict }),
+    };
+  }
+  if (tool.type === 'custom') {
+    // The grammar body is prose-sized and only narrows the model's freedom; the host still
+    // enforces it when the call comes back.
+    return {
+      type: 'custom',
+      name: tool.name,
+      ...compactDescription(tool, level),
+      ...(level >= 3 || tool.format === undefined ? {} : { format: tool.format }),
+    };
+  }
+  return {
+    type: tool.type,
+    ...(typeof tool.name === 'string' ? { name: tool.name } : {}),
+    ...compactDescription(tool, level),
+    // tool_search keeps its execution target: dropping it changes who runs the
+    // search, not how much prose the schema costs.
+    ...(tool.execution === undefined ? {} : { execution: tool.execution }),
+  };
+}
+
+export function compactResponsesTools(tools, level = 1) {
+  if (!Array.isArray(tools)) return tools;
+  return tools.map(tool => compactResponsesTool(tool, level));
 }
 
 export class ToolParser {

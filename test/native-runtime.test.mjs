@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { ensureRuntime, RELEASES, compactionPreloadSource, launchNativeBrowser } from '../src/native/runtime.mjs';
@@ -67,6 +67,43 @@ test('extracted dependency hashes are verified independently of archive hash', a
   const options = await fixture(t);
   options.releases[1].files['cloudflared.exe'] = hash('wrong');
   await assert.rejects(ensureRuntime(options), /dependency checksum/);
+});
+
+test('a stale install lock from a dead backend does not wedge startup', async t => {
+  const options = await fixture(t);
+  const lock = join(options.root, '.install-lock');
+  await mkdir(lock);
+  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: 2147483646, at: Date.now() }));
+  const installed = await ensureRuntime(options);
+  assert.ok(installed.runtimeCommand.every(path => path.startsWith(options.root)));
+  await assert.rejects(readFile(join(lock, 'owner.json')), /ENOENT/);
+});
+
+test('an install lock held by a live process still blocks a second installer', async t => {
+  const options = await fixture(t);
+  const lock = join(options.root, '.install-lock');
+  await mkdir(lock);
+  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+  await assert.rejects(ensureRuntime(options), /held by another process/);
+  assert.deepEqual(options.counts(), [0, 0]);
+});
+
+test('an ownerless lock is reclaimed once it is stale', async t => {
+  const options = await fixture(t);
+  const lock = join(options.root, '.install-lock');
+  await mkdir(lock);
+  const old = new Date(Date.now() - 2 * 60 * 60_000);
+  await utimes(lock, old, old);
+  const installed = await ensureRuntime(options);
+  assert.ok(installed.runtimeCommand.every(path => path.startsWith(options.root)));
+});
+
+test('a fresh ownerless lock is left for inspection instead of being stolen', async t => {
+  const options = await fixture(t);
+  const lock = join(options.root, '.install-lock');
+  await mkdir(lock);
+  await assert.rejects(ensureRuntime(options), /held by another process/);
+  assert.deepEqual(options.counts(), [0, 0]);
 });
 
 test('compaction preload only reads the pinned entry and rejects changed runtime bytes', async t => {

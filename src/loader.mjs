@@ -11,6 +11,7 @@ import { isCompaction, textFallback } from './native/fallback.mjs';
 import { nativeTurnHeaders } from './native/compaction.mjs';
 import { adaptResponsesStream } from './native/stream.mjs';
 import { preserveNativeVerification } from './native/response-errors.mjs';
+import { fitNativeInput } from './native/budget.mjs';
 import {
   assertPreparedInputFits,
   estimatePreparedInput,
@@ -28,6 +29,7 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
         let request;
         let preflight = true;
         let nativeStage;
+        let nativeOutage;
         let signal;
         try {
           const current = requireAuth(await getAuth());
@@ -68,7 +70,15 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
                 try { runtime = await native.runtime(current, signal); } catch (error) {
                   // A known account refusal is not a daemon startup outage.
                   if (error instanceof BackendError && ['verification', 'expired', 'cooldown', 'binding'].includes(error.code)) throw error;
-                  /* use text when startup failed */
+                  // A silent downgrade to the text path is what turned a stale
+                  // native install into "502 after 3m": log the outage shape so
+                  // the fallback is visible in the host log.
+                  const safe = value => typeof value === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(value) ? value : undefined;
+                  const shape = { name: safe(error?.name), code: safe(error?.code), causeCode: safe(error?.cause?.code) };
+                  console.warn('[chatgpt-web] native_startup_failure ' + JSON.stringify(shape));
+                  try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'error',
+                    message: 'nativeStartupFailure ' + JSON.stringify(shape) } }); } catch {}
+                  nativeOutage = 'startup-failed';
                 }
                 // Cancellation is not a startup failure eligible for fallback.
                 signal?.throwIfAborted();
@@ -82,11 +92,38 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
                   return await runtime.compaction(payload, forwardedHeaders, signal, path);
                 }
                 if (!compact && hasProof && runtime && await runtime.health(signal)) {
+                  // Native submissions are verbatim; apply the same tool-schema
+                  // compaction the text path uses before the browser sees them.
+                  const fitted = fitNativeInput(payload, target.model.slice('chatgpt-web/'.length));
+                  if (fitted.estimate.toolCompaction) {
+                    try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'info',
+                      message: 'nativeToolCompaction ' + JSON.stringify(fitted.estimate) } }); } catch {}
+                  }
                   preflight = false;
                   nativeStage = 'response';
                   // Once submitted, never replay through text: tools may have run.
                   return adaptResponsesStream(await preserveNativeVerification(
-                    await runtime.responses(payload, forwardedHeaders, signal), signal), request);
+                    await runtime.responses(fitted.body, forwardedHeaders, signal), signal), request);
+                }
+                if (!compact && hasProof && runtime && !nativeOutage) {
+                  // The daemon exists but is not accepting turns (restart,
+                  // tunnel down, browser lost). Replaying the same 400+ tool
+                  // turn through the text route can only fail the context
+                  // check, so report the outage instead of masking it.
+                  nativeOutage = 'unhealthy';
+                  try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'error',
+                    message: 'nativeDaemonUnhealthy ' + JSON.stringify({ model: target.model }) } }); } catch {}
+                }
+                // Unprovisioned accounts (runtime === null) keep the text route:
+                // no native daemon exists yet, so there is nothing to report.
+                // A proven turn that lost its daemon also keeps the text route,
+                // but only if that route can actually carry it. The text
+                // preflight decides below; when it rejects, the failure is
+                // reported as the native outage it really was instead of the
+                // misleading "context ceiling" the browser never reached.
+                if (!compact && hasProof && nativeOutage) {
+                  try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'info',
+                    message: 'nativeOutageTextAttempt ' + JSON.stringify({ reason: nativeOutage, model: target.model }) } }); } catch {}
                 }
               }
             }
@@ -198,9 +235,20 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
               aborted: signal?.aborted === true, frames }));
           }
           const cancelled = signal?.aborted === true;
-          const error = cancelled
+          let error = cancelled
             ? new BackendError('upstream')
             : failure instanceof BackendError ? failure : new BackendError('upstream');
+          // A proven turn never reaches the browser text ceiling on its own
+          // merits: it is a 400+ tool catalogue that only fits the native
+          // composer. When the daemon was down for this turn, that rejection is
+          // an outage, not a context limit the user can act on.
+          if (!cancelled && nativeOutage && error.code === 'contextLength') {
+            const usage = error.usage;
+            console.warn('[chatgpt-web] native_outage_text_rejected ' + JSON.stringify({ reason: nativeOutage, usage }));
+            try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'error',
+              message: 'nativeOutageTextRejected ' + JSON.stringify({ reason: nativeOutage, usage }) } }); } catch {}
+            error = new BackendError('nativeUnavailable', { values: { reason: nativeOutage } });
+          }
           if (preflight) {
             const usage = error.code === 'contextLength' && error.usage;
             console.error(JSON.stringify({

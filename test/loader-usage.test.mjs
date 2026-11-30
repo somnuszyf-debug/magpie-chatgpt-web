@@ -162,9 +162,17 @@ test('over-context is rejected before bridge.open without out-of-band accounting
     input: { magpie: { usage() { outOfBandReported = true; } } },
   });
   const client = await load(auth);
+  // Structured text, not one repeated character: the real tokenizer counts a
+  // single-character run cheaply and the case would no longer be over-context.
+  const overContext = JSON.stringify(Array.from({ length: 4_000 }, (_, index) => ({
+    id: index,
+    name: `item-${index}`,
+    flag: index % 2 === 0,
+    note: 'alpha beta gamma delta',
+  })));
   const response = await client.fetch('https://chatgpt-web.invalid/v1/messages', {
     method: 'POST',
-    body: JSON.stringify(request({ messages: [{ role: 'user', content: 'a'.repeat(150_000) }] })),
+    body: JSON.stringify(request({ messages: [{ role: 'user', content: overContext }] })),
   });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).error.code, 'contextLength');

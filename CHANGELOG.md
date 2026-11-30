@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.14 — 2026-11-30
+
+Fork release. Removes the false "131151-token" refusals: the preflight now counts tokens with the
+same `o200k_base` tokenizer the browser uses, and it also enforces the composer's character ceiling.
+
+Two defects, both measured against the installed runtime on 2026-11-30:
+
+- **The local estimator over-counted by 1.4–1.5x.** `estimateTextTokens` charged
+  `ceil(utf8Bytes / 3)`. Measured against `tiktoken`/`o200k_base` from the runtime: 4,500 English
+  bytes are 1,001 tokens but were charged 1,500; a 16 KB JSON tool catalogue is 3,802 tokens and was
+  charged 5,364. A 416-tool Codex turn therefore reported 131,151 tokens when the real count was
+  under the 90,000 ceiling, so turns that fit were refused before the browser was reached.
+  `src/usage/tokenizer.mjs` loads the runtime's real encoder (falling back to a calibrated heuristic
+  only when no runtime exists) and chunks long text, because BPE is quadratic on single-character
+  runs: 300,000 repeated characters took ~90 s unchunked and 0.7 s in 2,000-character chunks.
+- **Only the token ceiling was enforced.** The browser also refuses a composer text longer than
+  500,000 characters (211,256 for Instant, 500,000 for reasoning, 1,635,000 for Pro max), which a
+  1.6 MB tool catalogue can exceed while still passing the token check. Both the text and native
+  preflights now check characters and report `unit: characters` in the typed error.
+
+Measured end-to-end with the live 36.8K-token system prompt and 416 tools: the native route
+compacts to level 5 (75,026 tokens, 5,974 headroom) and the text route to level 4 (83,878 / 90,000).
+
+Tests: `test/usage-context.test.mjs` covers the fallback, the composer ceiling and the 416-tool
+case; `test/loader-usage.test.mjs` and `test/fallback-wire-regressions.test.mjs` were rewritten to
+assert budget invariants instead of character counts that only held under the old over-count.
+
 ## 0.5.13 — 2026-11-30
 
 Fork release. Fixes "the browser opens but the prompt is never typed", plus the `400 invalidRequest`

@@ -1,8 +1,8 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AccountGuard, BackendError, errorTable, publicError } from '../backend/guard.mjs';
 
-// The pinned taxonomy from the implementation plan §3.1. The kept codes must
+// The pinned taxonomy from the implementation plan 搂3.1. The kept codes must
 // preserve their 0.1.0 message strings; the new codes are pinned templates
 // whose {slots} are interpolated from construction values.
 const taxonomy = {
@@ -10,7 +10,7 @@ const taxonomy = {
   cooldown: [429, 'The account is cooling down after a rate limit.'],
   upstream: [502, 'The upstream request failed.'],
   requestBudget: [504, 'This request exceeded its local time budget and was stopped before any confirmed result.'],
-  contextLength: [400, 'This request is estimated at {estimated} input tokens, which meets or exceeds the {limit}-token {limitKind} context ceiling for {model}. Start a new chat, compact the conversation, or remove history, images, or tool schemas, then retry. The prompt was not truncated and no browser turn was opened.'],
+  contextLength: [400, 'This request is estimated at {estimated} {unit}, which meets or exceeds the {limit}-{unit} {limitKind} ceiling for {model}. Start a new chat, compact the conversation, or remove history, images, or tool schemas, then retry. The prompt was not truncated and no browser turn was opened.'],
   empty: [502, 'ChatGPT returned an empty reply.'],
   hidden: [502, 'ChatGPT hid the reply from the conversation.'],
   truncated: [502, 'ChatGPT stopped before confirming the reply was complete.'],
@@ -38,6 +38,7 @@ const taxonomy = {
   browserConfiguration: [502, 'Browser account or profile root configuration is invalid.'],
   browserClosed: [503, 'The browser context closed or its supervisor stopped.'],
   backendDown: [503, 'Backend unavailable; install Node 20 or newer and Chrome.'],
+  nativeUnavailable: [503, 'The account native browser daemon was not available for this turn ({reason}), so nothing was submitted. Retry once the plugin has restarted it; if it keeps failing, update the plugin or restart Magpie. This turn cannot be replayed through the text route because its tool catalogue exceeds the browser text budget.'],
   signinTimeout: [504, 'The sign-in window timed out after {windowMinutes}. Retry to resume where you left off; the previous attempt was cancelled cleanly.'],
   missingComponent: [503, '{component} was not found. {remedy}'],
   pickerMissing: [502, 'The ChatGPT page changed: {component} was not found (selector {selector}, adapter {adapterVersion}). Update the plugin; if it is already latest, report this adapter version.'],
@@ -58,15 +59,17 @@ const slotValues = {
   modelUnsupported: { slug: 'research' },
   attachmentUnsupported: { kind: 'a PDF file', maxCount: 4, maxBytes: '10 MiB' },
   imageRejected: { detail: 'unsupported media type' },
+  nativeUnavailable: { reason: 'startup-failed' },
   contextLength: {
     estimated: 92_000,
     limit: 90_000,
     limitKind: 'conservative ChatGPT Web reasoning browser',
     model: 'gpt-6',
+    unit: 'tokens',
   },
 };
 
-test('every §3.1 code exists with its pinned status and message template', () => {
+test('every 搂3.1 code exists with its pinned status and message template', () => {
   for (const [code, [status, template]] of Object.entries(taxonomy)) {
     assert.ok(Object.hasOwn(errorTable, code), `the code ${code} is missing from the error table`);
     assert.deepEqual(errorTable[code], [status, template], `status or template drift for ${code}`);
@@ -111,7 +114,7 @@ test('new codes interpolate their pinned message templates', () => {
   );
 });
 
-test('new codes carry their §3.1 statuses and plain headers', () => {
+test('new codes carry their 搂3.1 statuses and plain headers', () => {
   for (const [code, values] of Object.entries(slotValues)) {
     const error = new BackendError(code, { values });
     assert.equal(error.status, taxonomy[code][0], code);
@@ -141,8 +144,8 @@ test('a provided values object with a missing or null slot still throws', () => 
   assert.throws(() => new BackendError('imageRejected', { values: { detail: undefined } }), TypeError);
 });
 
-test('the template-match fallback never throws for any of the 42 raw templates', () => {
-  assert.equal(Object.keys(errorTable).length, 42);
+test('the template-match fallback never throws for any of the 43 raw templates', () => {
+  assert.equal(Object.keys(errorTable).length, 43);
   for (const [code, [status, template]] of Object.entries(errorTable)) {
     const restored = BackendError.fromEnvelope({ status, message: template });
     assert.ok(restored instanceof BackendError, code);

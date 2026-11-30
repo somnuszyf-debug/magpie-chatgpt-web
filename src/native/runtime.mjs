@@ -439,9 +439,11 @@ export function ensureRuntime({ root = nativeRoot(), fetch: fetchImpl = globalTh
   if (installing.has(key)) return installing.get(key);
   const pending = (async () => {
     await mkdir(root, { recursive: true, mode: 0o700 });
-    // Exclusive lock protects separate backend processes; an interrupted lock is left for inspection.
+    // Exclusive lock protects separate backend processes. A lock left behind by a
+    // killed backend must not wedge every later start: a verified install never
+    // needs the lock, and an ownerless lock can be reclaimed once it is stale.
     const lock = join(root, '.install-lock');
-    await mkdir(lock);
+    await acquireInstallLock(lock);
     try {
       const runtime = await install(root, releases[0], fetchImpl, extract);
       const tunnel = await install(root, releases[1], fetchImpl, extract);
@@ -453,4 +455,46 @@ export function ensureRuntime({ root = nativeRoot(), fetch: fetchImpl = globalTh
   })().finally(() => installing.delete(key));
   installing.set(key, pending);
   return pending;
+}
+
+// Lock liveness is judged by the owning pid file, never by wall-clock age: an
+// install on a slow network legitimately holds the lock for minutes. Only a lock
+// whose owner is provably gone (or that has no owner at all) is reclaimed.
+const INSTALL_LOCK_STALE_MS = 30 * 60_000;
+const INSTALL_LOCK_OWNER = 'owner.json';
+
+function processAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return error?.code === 'EPERM'; }
+}
+
+async function acquireInstallLock(lock) {
+  try { await mkdir(lock); }
+  catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+    await reclaimInstallLock(lock);
+    await mkdir(lock);
+  }
+  try {
+    await writeFile(join(lock, INSTALL_LOCK_OWNER), JSON.stringify({ pid: process.pid, at: Date.now() }), { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    await rm(lock, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function reclaimInstallLock(lock) {
+  let owner;
+  try { owner = JSON.parse(await readFile(join(lock, INSTALL_LOCK_OWNER), 'utf8')); }
+  catch { owner = undefined; }
+  if (owner === undefined) {
+    // No owner file: an install either died between mkdir and its owner write or
+    // the directory predates ownership tracking. Both are safe only once stale.
+    const stat = await lstat(lock).catch(() => null);
+    if (!stat || Date.now() - stat.mtimeMs < INSTALL_LOCK_STALE_MS) throw new Error('Native install lock is held by another process');
+  } else if (processAlive(owner?.pid)) {
+    throw new Error('Native install lock is held by another process');
+  }
+  await rm(lock, { recursive: true, force: true });
 }
