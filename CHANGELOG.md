@@ -6,8 +6,9 @@ Fork release. Fixes the `131151 input tokens` / `90000-token conservative ChatGP
 browser context ceiling` rejection on turns that fall back to the text path with a very large tool
 catalogue.
 
-- **Tool compaction now escalates to level 8.** The text fallback expands every tool definition, and
-  the previous ladder stopped at level 4. Measured on a real turn: system prompt 56,313 tokens (the
+- **Tool compaction now escalates to level 8.** The browser text path (`/v1/messages`) puts the whole
+  tool catalogue into the prepared prompt, and the previous ladder stopped at level 4. Measured on a
+  real turn: system prompt 56,313 tokens (the
   operator's 138 KB `AGENTS.md`) plus 416 tools at level 4 = 124,049 tokens → 189,286 total.
   New levels: 5–6 keep required keys plus types, 7 keeps names + required keys + types, 8 keeps
   names + required keys only. Same turn at level 8 = 85,536 tokens, under the 90,000 ceiling.
@@ -20,9 +21,10 @@ catalogue.
   history, tool schema, images, reserve, compaction level, tool count) — counts only, never prompt
   or schema text.
 
-Not claimed: this fixes the **text fallback** path only. Why the native path was not used for that
-turn (`runtime.health()` / daemon state) is still uninvestigated; the 0.5.11 provenance fixes are
-untouched and still in effect.
+Not claimed: this fixes the **browser text path** only. `toTextRequest()` — the native→text
+conversion — still expands every tool definition with no compaction ladder and no preflight, so a
+native fallback with this catalogue would still be oversized; that path is uninvestigated. The 0.5.11
+provenance fixes are untouched and still in effect.
 
 Tests: `test/loader-usage.test.mjs` gains a regression with 416 tools plus a 56k-token system prompt;
 `test/usage-context.test.mjs` and the tool-protocol suites pass. Full suite: 1662 pass, 22 fail, 18
