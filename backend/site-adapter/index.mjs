@@ -160,6 +160,14 @@ export async function probePageError(page) {
     if (evidence) return { kind: 'challenge', evidence };
     if (matches(s.rateLimit, dialogs)) return { kind: 'rate-limit', evidence: 'rate-limit-dialog' };
     if (!nodes(s.composer).length && nodes(s.buttons).some(node => matches(s.signIn, node.innerText.trim()))) return { kind: 'sign-in', evidence: 'sign-in-button-without-composer' };
+    // A verified session always paints a composer. An empty document that is
+    // still running the challenge platform script is the interstitial, not a
+    // changed page: reporting pageShape there produced a misleading 502 and
+    // never revealed the window the operator must click.
+    if (!nodes(s.composer).length && (document.body?.innerText ?? '').trim().length < 200
+        && [...document.scripts].some(script => /\/cdn-cgi\/challenge-platform\//.test(script.src))) {
+      return { kind: 'challenge', evidence: 'challenge-interstitial' };
+    }
     return null;
   }, shape);
 }

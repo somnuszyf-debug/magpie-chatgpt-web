@@ -220,3 +220,49 @@ test('60 consecutive 415-tool turns never lose the nonce', t => {
   }
   assert.equal(bodies.length, 60);
 });
+
+// Measured 2026-11-30: Magpie resolves an explicit native/auto route to a
+// concrete account before this hook runs, so the snapshot keeps native/auto/…
+// while the provider and body carry native/<account>/…. Every such turn was
+// rejected with "routing proof is invalid" and the client never reached the
+// browser. The same slug must still be the only accepted substitution.
+function autoRouted(t) {
+  const body = original();
+  body.model = 'chatgpt-web/native/auto/gpt-6-sol';
+  const ctx = {protocol:'responses', origin:'local', state:{}};
+  onRequest(body, ctx);
+  t.after(() => complete(ctx.state.webGptNonce));
+  onProvider(body, {protocol:'responses', provider:{id:'chatgpt-web', model:'native/auto/gpt-6-sol'}});
+  body.model = 'native/auto/gpt-6-sol';
+  for (const item of body.input) {
+    delete item.internal_chat_message_metadata_passthrough;
+    delete item.encrypted_function_args;
+    if (!['reasoning', 'compaction', 'compaction_summary', 'context_compaction'].includes(item.type)) delete item.encrypted_content;
+  }
+  return body;
+}
+
+test('native/auto accepts the account the host resolved it to', t => {
+  const body = autoRouted(t);
+  body.client_metadata[CHECKED] = JSON.stringify({nonce:body.client_metadata[NONCE], provider:'chatgpt-web',
+    route:'native/account-b/gpt-6-sol'});
+  body.model = 'native/account-b/gpt-6-sol';
+  restore(body, 'auto');
+  assert.equal(body.model, 'native/auto/gpt-6-sol');
+});
+
+test('native/auto still rejects a different model slug', t => {
+  const body = autoRouted(t);
+  body.client_metadata[CHECKED] = JSON.stringify({nonce:body.client_metadata[NONCE], provider:'chatgpt-web',
+    route:'native/account-b/gpt-6-pro'});
+  body.model = 'native/account-b/gpt-6-pro';
+  assert.throws(() => restore(body, 'auto'), /routing proof is invalid/);
+});
+
+test('a pinned route still rejects a different account', t => {
+  const {body} = routed(t);
+  body.client_metadata[CHECKED] = JSON.stringify({nonce:body.client_metadata[NONCE], provider:'chatgpt-web',
+    route:'native/account-b/gpt-6-sol'});
+  body.model = 'native/account-b/gpt-6-sol';
+  assert.throws(() => restore(body, 'account-a'), /routing proof is invalid/);
+});

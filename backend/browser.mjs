@@ -255,8 +255,10 @@ export async function setBrowserWindowBackground(context, background, savedBound
         await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
         await session.send('Browser.setWindowBounds', { windowId, bounds: target });
         savedBounds.delete(windowId);
-        await page.bringToFront?.();
       }
+      // Reveal must also surface a window that was already on screen but behind
+      // other windows: the human verification step needs a visible, focused tab.
+      if (!background) await page.bringToFront?.();
       moved = true;
     } catch {
       return false;
@@ -331,7 +333,13 @@ export class BrowserSupervisor {
     const transition = entry.windowTransition.catch(() => {}).then(async () => {
       signal?.throwIfAborted();
       if (entry.closed) throw new BackendError('browserClosed');
-      if (entry.background === background) return true;
+      // Revealing must be idempotent on the window position but not on focus:
+      // a verification challenge needs a foreground tab even when the entry
+      // already believes it is visible.
+      if (entry.background === background) {
+        if (!background) await this.#front(entry);
+        return true;
+      }
       const context = await entry.starting;
       const moved = await setBrowserWindowBackground(context, background, entry.windowBounds);
       signal?.throwIfAborted();
@@ -349,6 +357,12 @@ export class BrowserSupervisor {
     const entry = this.#accounts.get(account);
     if (!entry) return false;
     return this.#setBackground(entry, background, signal);
+  }
+  async #front(entry) {
+    try {
+      const context = await entry.starting;
+      for (const page of context.pages()) if (!page.isClosed?.()) await page.bringToFront?.();
+    } catch { /* Focus is best effort; position already owns correctness. */ }
   }
   async #assertAccount(entry, auth, origin, signal) {
     const expected = emailIdentity(auth.accountId);
@@ -489,7 +503,11 @@ export function browserProxy(env = process.env) {
 export function chromeArguments(profile, port, { proxy, env = process.env, background = false } = {}) {
   proxy ??= browserProxy(env);
   const args = [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check'];
-  if (background) args.push('--window-position=-32000,-32000', '--window-size=1280,900');
+  // Keep the launch position on screen. Parking the window off-screen made the
+  // human-verification interstitial invisible even when the turn asked for it
+  // to be revealed, because a window already at -32000 cannot be "restored".
+  // The sign-in path passes no background option and keeps its four arguments.
+  if (background) args.push('--window-position=80,80', '--window-size=1280,900', '--start-minimized');
   if (proxy === 'direct') args.push('--no-proxy-server');
   else if (proxy) args.push(`--proxy-server=${proxy}`);
   return args;

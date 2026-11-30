@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.5.13 — 2026-11-30
+
+Fork release. Fixes "the browser opens but the prompt is never typed", plus the `400 invalidRequest`
+that blocked every `native/auto` turn before the browser was reached.
+
+Three independent defects, all measured on the live site on 2026-11-30:
+
+- **The composer selector no longer matched anything.** The ordinary composer is a ProseMirror
+  `DIV[role="textbox"][contenteditable="true"]` inside `form.composer-*`; it has no id and no
+  `data-testid`, and the legacy `textarea#prompt-textarea` is gone. The old selector required
+  `#prompt-textarea` or `[role="textbox"]` on the same node, so `waitForReady` never saw a composer,
+  threw `pickerMissing` after three 1-second attempts, and every turn ended before `fill()`. The
+  selector now also matches `form div.ProseMirror[contenteditable="true"]`. Adapter version is
+  `2026-11-30.1`.
+- **The Cloudflare interstitial was reported as a page change.** A challenge response is HTTP 403
+  with an empty body and the title "请稍候…" (or "Just a moment…"); it has no challenge iframe, no
+  challenge card and no composer. `probePageError` only matched `just a moment|请稍候`, so the
+  ellipsis variant fell through, `waitForReady` raised `pageShape`, and the caller returned a
+  misleading `502 The upstream request failed.` without ever revealing the window. The title match
+  now covers the ellipsis form, and an empty document still running
+  `/cdn-cgi/challenge-platform/` is reported as `challenge` with evidence `challenge-interstitial`,
+  which routes to the existing verification path and surfaces the window.
+- **The browser window was parked off-screen and could not be restored.** Background launches used
+  `--window-position=-32000,-32000`, and `setBrowserWindowBackground` only moved a window when its
+  background flag changed. A verification challenge therefore asked the operator to click a window
+  that was off-screen, and a reveal of an already-"visible" entry did nothing. Background launches
+  now start at `80,80` with `--start-minimized`, and revealing always brings the tab to the front.
+
+- **`native/auto` proof rejected the account Magpie resolved it to.** Magpie replaces the explicit
+  `native/auto` route with `native/<account>/<slug>` before the provider hook runs, but
+  `restore()` required the checked route, the body model and the stored snapshot route to be
+  byte-identical, so every auto turn failed with `Native request account or routing proof is
+  invalid` (`400 The request is invalid.`, logged as `preflightRejected code=invalidRequest`).
+  Measured: 12:31–12:36 and 12:48, repeatedly. `restore()` now accepts a concrete account only when
+  the snapshot route is `native/auto/<slug>` and the resolved route keeps the same slug; a pinned
+  route still rejects a different account, and a different slug is still rejected.
+
+Tests: `test/native-provenance.test.mjs` gains auto-resolved, wrong-slug and pinned-mismatch cases;
+`test/browser.test.mjs` updates the launch-argument expectation and adds a reveal-focus case. The
+affected suites pass 124 with 0 failures (11 skipped without `playwright-core`). Full suite: 1666
+pass, 22 fail, 18 cancelled — the 22 failures are `Cannot find package 'playwright-core'` and daemon
+ownership fixtures, identical on the unmodified baseline.
+
 ## 0.5.12 — 2026-11-30
 
 Fork release. Fixes the `131151 input tokens` / `90000-token conservative ChatGPT Web reasoning

@@ -198,10 +198,14 @@ test('a mode switch waits for the previous context to close before relaunching t
   } finally { await browser.close(); }
 });
 
-test('background chat Chrome remains headed and is positioned off-screen', () => {
+test('background chat Chrome remains headed and starts on screen, minimized', () => {
   const args = module.chromeArguments('profile', 9222, { background: true, env: {} });
   assert.equal(args.some(argument => /^--headless/.test(argument)), false);
-  assert.ok(args.includes('--window-position=-32000,-32000'));
+  // Measured 2026-11-30: an off-screen window cannot be restored for a human
+  // verification click, so the background launch stays on screen and minimized.
+  assert.ok(args.includes('--window-position=80,80'));
+  assert.ok(args.includes('--start-minimized'));
+  assert.equal(args.some(argument => argument === '--window-position=-32000,-32000'), false);
 });
 
 test('a headed background switch restores the prior window bounds', async () => {
@@ -223,6 +227,27 @@ test('a headed background switch restores the prior window bounds', async () => 
   await module.setBrowserWindowBackground(context, false, saved);
   assert.equal(saved.size, 0);
   assert.deepEqual(calls.filter(call => call.method === 'Browser.setWindowBounds').at(-1).params.bounds, { left: 120, top: 80, width: 1000, height: 700 });
+});
+
+test('revealing an already-visible window still brings the tab to the front', async () => {
+  const calls = [];
+  let brought = 0;
+  const page = { isClosed: () => false, bringToFront: async () => { brought++; } };
+  const context = {
+    pages: () => [page],
+    newCDPSession: async () => ({
+      send: async (method, params) => {
+        calls.push({ method, params });
+        if (method === 'Browser.getWindowForTarget') return { windowId: 7, bounds: { left: 80, top: 80, width: 1280, height: 900 } };
+        return {};
+      },
+      detach: async () => {},
+    }),
+  };
+  // The window is already on screen, so no move is needed. The operator still
+  // needs it focused to complete a verification challenge.
+  await module.setBrowserWindowBackground(context, false, new Map());
+  assert.equal(brought, 1);
 });
 
 test('concurrent headed window changes serialize without overlapping CDP moves', async () => {

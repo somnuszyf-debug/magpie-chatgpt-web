@@ -123,9 +123,21 @@ export function restore(body, profile, provider = PROVIDER, { headerEffort } = {
   let checked;
   try { checked = JSON.parse(body.client_metadata[CHECKED]); } catch { throw new Error('Native routing information is missing'); }
   const match = record && routePattern.exec(record.route);
+  const checkedMatch = typeof checked?.route === 'string' ? routePattern.exec(checked.route) : null;
+  const bodyMatch = typeof body.model === 'string' ? routePattern.exec(body.model) : null;
+  // An explicit native/auto route is the client asking the host to pick an
+  // eligible account. Magpie resolves auto before this hook runs, so the
+  // provider route and body model arrive as native/<account>/<slug> while the
+  // snapshot still holds native/auto/<slug>. Accept that resolution only for
+  // the same slug: the executed request is still the snapshot captured at the
+  // trusted local entry, and only which account runs it changes.
+  const autoResolved = (candidate, expected) => Boolean(match && match[1] === 'auto' && candidate)
+    && candidate[2] === match[2] && candidate[1] !== 'auto';
   if (!record || !match || checked?.nonce !== nonce
       || ![provider, provider + '-plugin'].includes(record.provider) || checked.provider !== record.provider
-      || checked.route !== record.route || (match[1] !== profile && match[1] !== 'auto') || body.model !== record.route
+      || (checked.route !== record.route && !autoResolved(checkedMatch, match))
+      || (body.model !== record.route && !autoResolved(bodyMatch, match))
+      || (match[1] !== profile && match[1] !== 'auto')
       || typeof profile !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(profile)) {
     throw new Error('Native request account or routing proof is invalid');
   }

@@ -1,4 +1,4 @@
-export const ADAPTER_VERSION = '2026-11-13.1';
+export const ADAPTER_VERSION = '2026-11-30.1';
 
 // Verified against archived page shapes and offline fixtures on 2026-10-15; live revalidation is separate.
 export const shape = {
@@ -15,7 +15,11 @@ export const shape = {
   modelMenu: '[role="menu"]:has([data-model-picker-power-slider])',
   selectedEntry: '[role="menuitemradio"][aria-checked="true"]',
   titles: { 'gpt-6': ['GPT-6'], 'gpt-5-5': ['GPT-5.5'] },
-  composer: '#prompt-textarea[contenteditable="true"], textarea, [contenteditable="true"][role="textbox"]',
+  // Measured 2026-11-30: the ordinary composer is a ProseMirror DIV with
+  // role="textbox" and contenteditable="true" but no id and no data-testid.
+  // The legacy #prompt-textarea textarea no longer exists, so the old selector
+  // matched nothing and every turn stalled before the prompt was typed.
+  composer: '#prompt-textarea[contenteditable="true"], textarea, [contenteditable="true"][role="textbox"], form div.ProseMirror[contenteditable="true"]',
   send: 'button[data-testid="send-button"], button[aria-label="Send"], button[aria-label="发送"], button[aria-label*="Send prompt"], button[aria-label*="发送消息"]',
   dialogs: '[role="dialog"], [role="alert"]',
   challengeCards: '[data-content-search-unit-key$=":assistant"], [data-dil-message-id], [data-message-author-role="assistant"], [aria-label="Assistant response"], [role="alert"]',
@@ -23,7 +27,10 @@ export const shape = {
   buttons: 'button',
   challengeCard: '(?:^|\\n)\\s*cloudflare_challenge\\s*(?:\\n|$)',
   challengeFrame: 'challenge|captcha',
-  challengeTitle: 'just a moment|请稍候',
+  // Measured 2026-11-30: the interstitial is HTTP 403 with an empty body and
+  // the title "请稍候…" (or "Just a moment…"). It carries no composer, no
+  // challenge iframe and no challenge card, so title is the only DOM signal.
+  challengeTitle: 'just a moment|请稍候|稍候',
   challengeDialog: 'verify you are human|验证您是真人|请完成验证',
   rateLimit: 'usage limit|rate limit|reached.*limit|too many requests|使用上限|达到.*上限|请求过多|limite.*atteinte|límite.*alcanzado|Limit.*erreicht|limite.*atingido|上限に達|한도.*도달',
   signIn: '^(log in|sign in|登录)$',
