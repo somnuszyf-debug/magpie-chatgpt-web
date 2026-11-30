@@ -17,7 +17,14 @@ export async function checkPackage(root) {
   const errors = [];
   const checks = [];
   const readJson = async name => {
-    try { return JSON.parse(await readFile(join(root, name), 'utf8')); }
+    try {
+      const raw = await readFile(join(root, name));
+      if (raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf) {
+        errors.push(`${name} must not start with a UTF-8 byte order mark.`);
+        return {};
+      }
+      return JSON.parse(raw.toString('utf8'));
+    }
     catch { errors.push(`${name} must exist and contain valid JSON.`); return {}; }
   };
   const pkg = await readJson('package.json');

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.15 — 2026-11-30
+
+Fork release. Restores the plugin after 0.5.14 shipped a UTF-8 byte order mark.
+
+- **0.5.14 wrote a BOM into `package.json` and `package-lock.json`.** Editing the version with
+  PowerShell `Set-Content -Encoding utf8` prepends `EF BB BF`, and both manifests were committed
+  that way. Magpie's loader reads the manifest as raw JSON, so the first key became
+  `"\uFEFFname"` instead of `name`: it reported "isn't an OpenCode or magpie plugin: its package
+  names no file to load (no main or exports in package.json, no index file)" and never loaded the
+  provider. The native daemon never started with it, so live turns failed with `ECONNREFUSED`
+  rather than reaching the browser.
+- Both manifests are BOM-free again, and `scripts/check-package.mjs` now fails on a leading BOM so
+  the release gate catches this instead of the loader. `test/package.test.mjs` covers the gate plus
+  the checked-in files.
+- `scripts/bump-version.mjs` edits only the manifest's own version fields, verifies the result
+  parses and carries no BOM, and leaves the `playwright-core` pin untouched.
+
+No runtime behaviour changed in this release; 0.5.14's exact-tokenizer and composer-character
+preflights are unchanged.
+
 ## 0.5.14 — 2026-11-30
 
 Fork release. Removes the false "131151-token" refusals: the preflight now counts tokens with the

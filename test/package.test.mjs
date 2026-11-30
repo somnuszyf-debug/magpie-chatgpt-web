@@ -25,6 +25,23 @@ test('package gate accepts a consistent package', async t => {
   assert.deepEqual((await checker.checkPackage(root)).errors, []);
 });
 
+for (const name of ['package.json', 'package-lock.json']) {
+  test(`package gate rejects a UTF-8 BOM in ${name}`, async t => {
+    const { root, pkg, lock } = await fixture(t);
+    const body = name === 'package.json' ? JSON.stringify(pkg) : JSON.stringify(lock);
+    await writeFile(join(root, name), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body)]));
+    assert.ok((await checker.checkPackage(root)).errors.includes(`${name} must not start with a UTF-8 byte order mark.`));
+  });
+}
+
+test('the checked-in manifests carry no byte order mark', async () => {
+  for (const name of ['package.json', 'package-lock.json']) {
+    const raw = await readFile(new URL(`../${name}`, import.meta.url));
+    assert.notEqual(raw[0], 0xef, `${name} must not start with a UTF-8 BOM`);
+    assert.doesNotThrow(() => JSON.parse(raw.toString('utf8')), `${name} must be valid JSON without stripping a BOM`);
+  }
+});
+
 for (const script of ['preinstall', 'install', 'postinstall', 'prepare', 'prepublish', 'prepublishOnly']) {
   test(`package gate rejects ${script}`, async t => {
     const { root, pkg, save } = await fixture(t);
