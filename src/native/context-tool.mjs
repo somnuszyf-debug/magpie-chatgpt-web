@@ -22,24 +22,31 @@ import { NATIVE_GLOBAL_HEADER, NATIVE_GLOBAL_INSTRUCTIONS_SOURCE, NATIVE_WORKSPA
 
 // Emitted into the preload as a string, so the helper text and the fingerprint
 // in provision.mjs come from the same source instead of two drifting copies.
-const helperStatements = {
+//
+// runtime.mjs stringifies patchNativeContextTool and writes it into the
+// preload, where no module scope exists. The statements therefore have to be
+// passed in as a value; a closure reference here is a ReferenceError at runtime
+// startup, which silently drops the whole native path to the text fallback.
+export const nativeHelperStatements = Object.freeze({
   globalInstructions: NATIVE_GLOBAL_INSTRUCTIONS_SOURCE,
   nativeInstructions: 'function magpieNativeInstructions(){var g=magpieGlobalInstructions();return['
     + `g?${JSON.stringify(NATIVE_GLOBAL_HEADER)}+g:"",`
     + NATIVE_WORKSPACE_INSTRUCTIONS.map(line => JSON.stringify(line)).join(',')
     + '].filter(Boolean).join(" ")}',
-};
-
-const helperLine = statement => (statement.endsWith('}') ? statement : `${statement}}`)
-  .replace(/[\r\n]+/g, '');
+});
 
 export function nativeContextToolEnabled(env = process.env) {
   const value = String(env?.MAGPIE_CONTEXT_TOOL ?? '').trim().toLowerCase();
   return value !== '0' && value !== 'false' && value !== 'off' && value !== 'no';
 }
 
-export function patchNativeContextTool(source) {
+export function patchNativeContextTool(source, helpers) {
   if (typeof source !== 'string') throw new TypeError('Native context tool requires source text');
+  if (!helpers || typeof helpers.globalInstructions !== 'string' || typeof helpers.nativeInstructions !== 'string')
+    throw new TypeError('Native context tool requires helper statements; the preload has no module scope to read them from');
+  // Local on purpose: this function is stringified into the preload.
+  const helperLine = statement => (statement.endsWith('}') ? statement : `${statement}}`)
+    .replace(/[\r\n]+/g, '');
   if (source.includes('magpieStashTurnContext')) throw new Error('Native context tool already patched');
   const prepare = 'let be=ou(JSON.stringify({version:3,system:d,messages:D}));return{text:[...p,...re,...h,...m,...w,...g,ve,"```text","<codex_context_json>",be,"</codex_context_json>","```",...qe].join(`\n`),images:L,...O}';
   const whitelist = '"submit_compaction_handoff"].includes(e.method)';
@@ -243,8 +250,8 @@ export function patchNativeContextTool(source) {
     + 'var msg={method:"workspace_read",token:token,workspaceId:c.workspace_id,path:c.path};'
     + 'if(c.offset!==void 0)msg.offset=c.offset;if(c.limit!==void 0)msg.limit=c.limit;'
     + 'return ui(await Le(e.brokerSocketPath,msg,30000,l.signal))})}'
-    + helperLine(helperStatements.globalInstructions)
-    + helperLine(helperStatements.nativeInstructions)
+    + helperLine(helpers.globalInstructions)
+    + helperLine(helpers.nativeInstructions)
     + '\n';
   return result + '\n' + helperSource;
 }

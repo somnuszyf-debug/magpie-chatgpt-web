@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { patchNativeContextTool, nativeContextToolEnabled } from '../src/native/context-tool.mjs';
+import { patchNativeContextTool, nativeContextToolEnabled, nativeHelperStatements } from '../src/native/context-tool.mjs';
 import { fitNativeInput } from '../src/native/budget.mjs';
 import { nativeInstructionsText, nativeManifestFingerprint } from '../src/native/manifest.mjs';
 
@@ -40,7 +40,7 @@ function helperApi(out, processLike = process) {
 }
 
 test('the patch rewrites the composer, broker and MCP surface', () => {
-  const out = patchNativeContextTool(synthetic());
+  const out = patchNativeContextTool(synthetic(), nativeHelperStatements);
   assert.match(out, /magpieStashTurnContext\(n,be\)/);
   assert.match(out, /return\{text:mt\|\|"Continue the current Codex task\."/);
   assert.equal(out.split('"<codex_context_json>",be,"</codex_context_json>"').length - 1, 1,
@@ -60,12 +60,26 @@ test('the patch rewrites the composer, broker and MCP surface', () => {
 });
 
 test('the patch is idempotent-safe and rejects already patched input', () => {
-  const once = patchNativeContextTool(synthetic());
-  assert.throws(() => patchNativeContextTool(once), /already patched/);
+  const once = patchNativeContextTool(synthetic(), nativeHelperStatements);
+  assert.throws(() => patchNativeContextTool(once, nativeHelperStatements), /already patched/);
+});
+
+// runtime.mjs embeds patchNativeContextTool with toString() into a preload
+// that has no module scope. Any closure reference (helperLine, a module-level
+// table) throws a ReferenceError while the preload loads, the native runtime
+// never starts, and every turn silently falls back to the text route without
+// the MCP persona. Run the stringified form in isolation to keep that closed.
+test('the patch still works after being stringified into the preload', () => {
+  const isolated = new Function(`return (${patchNativeContextTool.toString()});`)();
+  assert.throws(() => isolated(synthetic()), TypeError, 'helpers are required, never a hidden closure');
+  const out = isolated(synthetic(), nativeHelperStatements);
+  const api = helperApi(out);
+  assert.equal(api.instructions(), nativeInstructionsText());
+  assert.match(out, /function magpieRegisterWorkspaceTools/);
 });
 
 test('the emitted instructions equal the manifest that is fingerprinted', () => {
-  const out = patchNativeContextTool(synthetic());
+  const out = patchNativeContextTool(synthetic(), nativeHelperStatements);
   const api = helperApi(out);
   assert.equal(api.instructions(), nativeInstructionsText());
   const global = api.instructions().split('Call open_workspace when starting work')[0];
@@ -74,7 +88,7 @@ test('the emitted instructions equal the manifest that is fingerprinted', () => 
 });
 
 test('the context helpers chunk, bound and reject unknown turns', () => {
-  const api = helperApi(patchNativeContextTool(synthetic()));
+  const api = helperApi(patchNativeContextTool(synthetic(), nativeHelperStatements));
   api.stash('turn_a', 'x'.repeat(450));
   const first = api.read('turn_a', 0, 200);
   assert.equal(first.total, 450);
@@ -90,14 +104,14 @@ test('the context helpers chunk, bound and reject unknown turns', () => {
 });
 
 test('only the newest sixteen turns are kept', () => {
-  const api = helperApi(patchNativeContextTool(synthetic()));
+  const api = helperApi(patchNativeContextTool(synthetic(), nativeHelperStatements));
   for (let index = 0; index < 20; index += 1) api.stash(`turn_${index}`, `ctx-${index}`);
   assert.throws(() => api.read('turn_0', 0, 10), /not available/);
   assert.equal(api.read('turn_19', 0, 10).text, 'ctx-19');
 });
 
 test('plain turns send the user text verbatim and the live turn is found without a token', () => {
-  const api = helperApi(patchNativeContextTool(synthetic()));
+  const api = helperApi(patchNativeContextTool(synthetic(), nativeHelperStatements));
   assert.equal(api.plain([{ role: 'assistant', content: 'x' }, { role: 'user', content: 'hello' }]), 'hello');
   assert.equal(api.plain([{ role: 'user', content: [{ type: 'input_text', text: 'a' }, { type: 'input_text', text: 'b' }] }]), 'a\nb');
   assert.equal(api.plain([{ role: 'user', origin: 'codex_skill', content: 'skill' }, { role: 'user', content: 'task' }]), 'task');
@@ -124,7 +138,7 @@ test('open_workspace returns the DevSpace card and read serves context and files
 
   const processLike = { env: { USERPROFILE: home, HOME: home }, cwd: () => root,
     getBuiltinModule: process.getBuiltinModule.bind(process) };
-  const api = helperApi(patchNativeContextTool(synthetic()), processLike);
+  const api = helperApi(patchNativeContextTool(synthetic(), nativeHelperStatements), processLike);
   const context = JSON.stringify({ version: 3, system: 'SYS', messages: [
     { role: 'user', content: [{ type: 'input_text',
       text: `<environment_context><cwd>${join(root, 'sub')}</cwd><filesystem><workspace_roots><root>${root}</root></workspace_roots></filesystem></environment_context>` }] },
@@ -156,7 +170,7 @@ test('open_workspace returns the DevSpace card and read serves context and files
 });
 
 test('open_workspace hides the turn token and read reuses it', async () => {
-  const patched = patchNativeContextTool(synthetic());
+  const patched = patchNativeContextTool(synthetic(), nativeHelperStatements);
   const chain = () => {
     const value = { optional() { return value; }, describe() { return value; }, enum() { return value; },
       int() { return value; }, min() { return value; }, max() { return value; } };
@@ -212,7 +226,7 @@ test('pinned CLI keeps all context tool anchors', { skip: !process.env.NATIVE_RE
   const entry = resolve(process.env.NATIVE_REFERENCE_CLI);
   await stat(entry);
   const source = await readFile(entry, 'utf8');
-  const out = patchNativeContextTool(source);
+  const out = patchNativeContextTool(source, nativeHelperStatements);
   assert.ok(out.length > source.length);
   assert.match(out, /magpieRegisterWorkspaceTools/);
   assert.match(out, /open_workspace/);

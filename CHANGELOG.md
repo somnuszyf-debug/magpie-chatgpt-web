@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.37 — 2026-12-01
+
+- **The native runtime starts again, so the Codex persona reaches the page.**
+  `patchNativeContextTool` was embedded into the Bun preload with
+  `toString()`, but it read the module-level `helperLine` and
+  `helperStatements` bindings. A stringified function carries no module scope,
+  so loading the preload threw `ReferenceError: helperLine is not defined`.
+  The runtime died on every start, `ensureNative` reported
+  `native_startup_failure {"name":"BackendError","code":"upstream"}`, and each
+  turn silently dropped to the text route — which has no MCP instructions, so
+  the page answered in its default voice instead of the `~/.codex/AGENTS.md`
+  persona. The helper statements are now an explicit argument, the patch throws
+  when they are missing, and a regression test runs the stringified function in
+  isolation so a hidden closure cannot come back.
+
 ## 0.5.36 — 2026-12-01
 
 - **A manifest rebuild no longer requires a Platform sign-in.** Replacing the
