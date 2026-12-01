@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.30 — 2026-12-01
+
+- **The `turn_token` field itself names the bootstrap placeholder.** The model
+  read the field description ("never infer it from another turn") and refused to
+  call `context_open` without a token, even though the tool description offered
+  one. The placeholder is now part of the schema field description and the
+  validation message, so the model sees it exactly where it builds the
+  arguments. Real turns still copy their own token; only `context_open` accepts
+  the all-zero placeholder.
+
 ## 0.5.29 — 2026-12-01
 
 - **The bootstrap token is explicit for clients that cache the old schema.**

@@ -28,10 +28,13 @@ export function patchNativeContextTool(source) {
   const callSchema = 'inputSchema:{...Qr(t),wire_name:de.string().min(1).max(1000)';
   const baselineIdentity = 'async captureSubmissionBaseline(e,t,n=[],r){if(r!==void 0&&(!/^turn_[A-Za-z0-9_-]{32}$/.test(r)||!t?.includes(r)))throw Error("ChatGPT submission identity does not match its prepared prompt");';
   const userIdentity = 'async userMessageMatchesSubmission(e,t,n,r){return await this.withExpandedUserMessage(e,async(o)=>{if(r!==void 0)return';
+  const tokenRule = '"Copy turn_token exactly from the current request: turn_ followed by 32 case-sensitive characters. Do not guess or reuse an earlier token."';
+  const tokenHelp = '.describe("Opaque capability for this request. Copy the complete turn_token from the current request unchanged, including case, hyphens and underscores. Never infer it from another turn or from an error.")';
   for (const [name, anchor] of [['prepare return', prepare], ['broker whitelist', whitelist],
     ['compaction handoff', handoff], ['tool dispatch', caller], ['tool description', description],
     ['mcp server', mcpServer], ['call schema', callSchema],
-    ['baseline identity', baselineIdentity], ['user identity', userIdentity]]) {
+    ['baseline identity', baselineIdentity], ['user identity', userIdentity],
+    ['token rule', tokenRule], ['token help', tokenHelp]]) {
     if (source.split(anchor).length !== 2) throw new Error(`Native context tool anchor mismatch: ${name}`);
   }
   const replacement = 'let be=ou(JSON.stringify({version:3,system:d,messages:D}));'
@@ -69,6 +72,13 @@ export function patchNativeContextTool(source) {
     + 'throw Error("ChatGPT submission identity does not match its prepared prompt");');
   result = result.replace(userIdentity, () => 'async userMessageMatchesSubmission(e,t,n,r){'
     + 'return await this.withExpandedUserMessage(e,async(o)=>{if(r!==void 0&&!magpieContextToolEnabled())return');
+  result = result.replace(tokenRule, () => '"Copy turn_token exactly from the current request: turn_ followed by 32 '
+    + 'case-sensitive characters. Only codex.control.context_open accepts the placeholder '
+    + 'turn_00000000000000000000000000000000."');
+  result = result.replace(tokenHelp, () => '.describe("Opaque capability for this request. Copy the complete '
+    + 'turn_token from the current request unchanged, including case, hyphens and underscores. When calling '
+    + 'codex.control.context_open before you have a token, pass turn_00000000000000000000000000000000; that '
+    + 'operation ignores it.")');
   return result + '\n'
     + 'var __magpieTurnContexts=new Map;'
     + 'function magpieContextToolEnabled(){var v=String(process.env.MAGPIE_CONTEXT_TOOL??"").trim().toLowerCase();'

@@ -16,6 +16,8 @@ const anchors = [
   'inputSchema:{...Qr(t),wire_name:de.string().min(1).max(1000)',
   'async captureSubmissionBaseline(e,t,n=[],r){if(r!==void 0&&(!/^turn_[A-Za-z0-9_-]{32}$/.test(r)||!t?.includes(r)))throw Error("ChatGPT submission identity does not match its prepared prompt");',
   'async userMessageMatchesSubmission(e,t,n,r){return await this.withExpandedUserMessage(e,async(o)=>{if(r!==void 0)return',
+  '"Copy turn_token exactly from the current request: turn_ followed by 32 case-sensitive characters. Do not guess or reuse an earlier token."',
+  '.describe("Opaque capability for this request. Copy the complete turn_token from the current request unchanged, including case, hyphens and underscores. Never infer it from another turn or from an error.")',
 ];
 
 function synthetic() {
@@ -38,6 +40,8 @@ test('context tool patch rewrites the prepare path and broker surface', () => {
   assert.match(out, /turn_token:\$v\.optional\(\)/);
   assert.match(out, /call codex_tool_call with wire_name \\"codex\.control\.context_open\\"/);
   assert.match(out, /turn_0{32}/);
+  assert.match(out, /Only codex\.control\.context_open accepts the placeholder/);
+  assert.match(out, /When calling codex\.control\.context_open before you have a token, pass turn_0{32}/);
   assert.match(out, /!magpieContextToolEnabled\(\)&&!t\?\.includes\(r\)/);
   assert.match(out, /if\(r!==void 0&&!magpieContextToolEnabled\(\)\)return/);
 });
