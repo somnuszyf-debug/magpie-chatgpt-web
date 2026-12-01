@@ -97,6 +97,8 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
                 if (!compact && hasProof && runtime && await runtime.health(signal)) {
                   const home = native.home?.(current) ?? null;
                   const log = (event, error) => {
+                    // console.warn reaches app.log even when the app-log API is absent.
+                    try { console.warn('[chatgpt-web] ' + event + ' ' + (error?.code ?? '') + ' ' + (error?.message ?? '')); } catch {}
                     try {
                       const pending = input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'warn',
                         message: event + ' ' + (error?.message ?? '') } });

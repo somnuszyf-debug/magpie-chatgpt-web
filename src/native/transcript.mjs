@@ -6,6 +6,8 @@
 // append-only, never rewritten, never evicted. It is the local authority for the
 // conversation when the ChatGPT page loses or compacts its own copy.
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+// The Magpie plugin host is not guaranteed to expose Buffer as a global.
+import { Buffer } from 'node:buffer';
 import { mkdir, open, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 

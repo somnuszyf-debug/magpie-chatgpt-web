@@ -39,6 +39,14 @@ count (164,914 characters passed while 69,939 characters failed).
 - Native install verification now checks only the pinned files, so a leftover scratch file no
   longer wedges every startup.
 
+## 0.5.17 — 2026-12-01
+
+- **The local archive wrote no records.** `transcript.mjs` created `transcript-v1/transcript.key`
+  and then failed at the first `Buffer.from`, because the Magpie plugin host does not expose
+  `Buffer` as a global the way a plain Node entrypoint does. It now imports it from `node:buffer`.
+- Archive and delta failures are also written to `app.log` through `console.warn` (the app-log API
+  is not always present), so a silent archive failure is visible instead of swallowed.
+
 ## 0.5.15 — 2026-11-30
 
 Fork release. Restores the plugin after 0.5.14 shipped a UTF-8 byte order mark.
