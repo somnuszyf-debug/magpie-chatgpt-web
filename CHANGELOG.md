@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.27 — 2026-12-01
+
+- **The browser composer carries the user's words and nothing else.** DevSpace
+  hands its workspace to ChatGPT through the MCP `initialize` instructions and a
+  self-describing tool surface, not by prepending a contract to every message.
+  The native connector now does the same: the MCP server advertises instructions
+  that tell the model to open the turn context before acting, and every turn's
+  composer text is exactly the human's message (images are preserved). The
+  contract footer, capability JSON and "return only the answer" suffix are gone
+  from both first turns and follow-ups.
+- **`codex.control.context_open` bootstraps the turn token.** With no footer the
+  model no longer sees the token, so the reserved operation returns the current
+  `turn_token` for the newest live channel with no arguments. `context_read`
+  keeps serving the context in 200 KB chunks. The `codex_tool_call` schema makes
+  `turn_token` optional only for this bootstrap; every other call still validates
+  it exactly as before.
+
 ## 0.5.26 — 2026-12-01
 
 - **The context-tool turn carries a compact capability footer.** 0.5.25 still

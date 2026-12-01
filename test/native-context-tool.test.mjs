@@ -12,6 +12,8 @@ const anchors = [
   'return this.compactionTransactions.submit(e.token,e.handoffId,e.summary),{submitted:!0}}',
   'let{wire_name:u,arguments:d,input:p}=c,h=eo(t,c);if(t==="native"&&u===Yr){',
   'Invoke an exact wire_name returned by codex_tool_inventory. The outer Codex runtime performs the call, approvals, and UI lifecycle.',
+  'new Nv({name:t==="safe"?"codex-safe":"codex-native",version:yt},t==="safe"?{instructions:Bv}:void 0)',
+  'inputSchema:{...Qr(t),wire_name:de.string().min(1).max(1000)',
 ];
 
 function synthetic() {
@@ -21,14 +23,18 @@ function synthetic() {
 test('context tool patch rewrites the prepare path and broker surface', () => {
   const out = patchNativeContextTool(synthetic());
   assert.match(out, /magpieStashTurnContext\(n,be\)/);
+  assert.match(out, /codex\.control\.context_open/);
   assert.match(out, /codex\.control\.context_read/);
-  assert.match(out, /"submit_compaction_handoff","context_read"\]\.includes\(e\.method\)/);
+  assert.match(out, /"submit_compaction_handoff","context_open","context_read"\]\.includes\(e\.method\)/);
+  assert.match(out, /if\(e\.method==="context_open"\)return magpieOpenTurnContext\(this\)/);
   assert.match(out, /if\(e\.method==="context_read"\)return magpieReadTurnContext/);
-  assert.ok(out.includes("This turn's task context is not in this message"));
+  assert.match(out, /return\{text:mt\|\|"Continue the current Codex task\."/);
   assert.equal(out.split('"<codex_context_json>",be,"</codex_context_json>"').length - 1, 1,
     'the original composer return stays as the fallback');
-  assert.match(out, /JSON\.stringify\(\{turn_token:n\}\)/);
   assert.equal(out.split('...qe].join(').length - 1, 1, 'only the inline fallback keeps the long footer');
+  assert.match(out, /magpieNativeInstructions\(\)/);
+  assert.match(out, /turn_token:\$v\.optional\(\)/);
+  assert.match(out, /call codex_tool_call with wire_name \\"codex\.control\.context_open\\"/);
 });
 
 test('context tool patch is idempotent-safe and rejects already patched input', () => {
@@ -65,6 +71,23 @@ test('context tool keeps only the newest sixteen turns', () => {
   for (let index = 0; index < 20; index += 1) api.stash(`turn_${index}`, `ctx-${index}`);
   assert.throws(() => api.read('turn_0', 0, 10), /not available/);
   assert.equal(api.read('turn_19', 0, 10).text, 'ctx-19');
+});
+
+test('plain turns send the user text verbatim and context_open finds the newest live turn', () => {
+  const out = patchNativeContextTool(synthetic());
+  const helpers = out.slice(out.indexOf('var __magpieTurnContexts'));
+  const api = new Function('process', `${helpers}\nreturn {plain:magpiePlainText,stash:magpieStashTurnContext,open:magpieOpenTurnContext,instructions:magpieNativeInstructions};`)({ env: {} });
+  assert.equal(api.plain([{ role: 'assistant', content: 'x' }, { role: 'user', content: 'hello' }]), 'hello');
+  assert.equal(api.plain([{ role: 'user', content: [{ type: 'input_text', text: 'a' }, { type: 'input_text', text: 'b' }] }]), 'a\nb');
+  assert.equal(api.plain([{ role: 'user', origin: 'codex_skill', content: 'skill' }, { role: 'user', content: 'task' }]), 'task');
+  assert.equal(api.plain([{ role: 'assistant', content: 'only' }]), '');
+  const channels = new Map([['turn_old', { completionCommitted: true }], ['turn_new', { completionCommitted: false }]]);
+  api.stash('turn_old', 'old');
+  api.stash('turn_new', 'new');
+  assert.deepEqual(api.open({ channels }), { turn_token: 'turn_new', total: 3, offset: 0 });
+  assert.throws(() => api.open({ channels: new Map() }), /not available/);
+  assert.match(api.instructions(), /codex\.control\.context_open/);
+  assert.match(api.instructions(), /system > developer > user/);
 });
 
 test('budget uses the model window when the context tool carries the prompt', () => {
