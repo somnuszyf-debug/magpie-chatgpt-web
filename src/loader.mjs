@@ -106,7 +106,7 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
                     } catch { /* logging must never fail a turn */ }
                   };
                   // Opt-in: only the items the page does not already hold.
-                  const delta = await createNativeDelta({ home, body: payload, log });
+                  const delta = await createNativeDelta({ home, body: payload, log, generation: runtime.generation });
                   if (delta.applied) {
                     try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'info',
                       message: 'nativeDelta ' + JSON.stringify({ saved: delta.saved, sent: delta.sent }) } }); } catch {}

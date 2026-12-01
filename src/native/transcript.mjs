@@ -9,7 +9,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 // The Magpie plugin host is not guaranteed to expose Buffer as a global.
 import { Buffer } from 'node:buffer';
 import { mkdir, open, readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const VERSION = 'magpie-native-transcript:1';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -17,7 +17,14 @@ const TURN_KEY = 'x-codex-turn-metadata';
 const MAX_RECORD_CHARS = 8 * 1024 * 1024;
 
 const bytes = value => Buffer.from(value, 'utf8');
-const accountOf = home => process.platform === 'win32' ? home.toLowerCase() : home;
+// The account home is written into the AAD, so it must normalize the same way for the
+// writer and every reader: `C:/x` and `C:\x` are one account, not two. Before this,
+// reading with forward slashes failed authentication on a Windows archive.
+const accountOf = home => {
+  let normalized = home;
+  try { normalized = resolve(home); } catch { /* keep the given form */ }
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+};
 
 async function ensureDirectory(path) {
   await mkdir(path, { recursive: true, mode: 0o700 });

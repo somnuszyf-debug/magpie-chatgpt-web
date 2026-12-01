@@ -69,3 +69,14 @@ test('a recorder never throws into the turn', async t => {
   const records = await readTranscript(home, id);
   assert.equal(records.at(-1).kind, 'request');
 });
+
+test('the archive path form does not change the encryption context', async t => {
+  if (process.platform !== 'win32') return;
+  const home = await mkdtemp(join(tmpdir(), 'native-transcript-form-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const id = thread();
+  await appendTranscript(home, id, { v: 1, kind: 'request', items: [{ text: 'slash form' }] });
+  // Reading with forward slashes must decrypt what the backslash writer sealed.
+  const records = await readTranscript(home.replaceAll('\\', '/'), id);
+  assert.equal(records[0].items[0].text, 'slash form');
+});

@@ -54,6 +54,16 @@ count (164,914 characters passed while 69,939 characters failed).
   switch: create the file to enable incremental submission, delete it to go back to full
   submissions. `MAGPIE_NATIVE_DELTA=1` still works and is checked first.
 
+## 0.5.19 — 2026-12-01
+
+- **Delta now resets when the daemon restarts.** The retained page is owned by the daemon, and a
+  restart drops it together with the history it held. Delta state now records the daemon generation
+  (its loopback port, allocated per start); a mismatch forces a full submission instead of sending a
+  tail into an empty conversation.
+- **The transcript decrypts from any path form.** The account home is part of the AAD, so reading
+  `C:/…` after writing `C:\…` failed authentication. It is normalized through `resolve()` on both
+  sides now.
+
 ## 0.5.15 — 2026-11-30
 
 Fork release. Restores the plugin after 0.5.14 shipped a UTF-8 byte order mark.

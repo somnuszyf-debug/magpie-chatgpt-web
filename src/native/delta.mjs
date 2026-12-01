@@ -50,10 +50,11 @@ export function alignedPrefix(saved, keys) {
   return saved.length;
 }
 
-export function planDelta({ items, saved, instructionsHash }) {
+export function planDelta({ items, saved, instructionsHash, generation }) {
   const keys = itemKeys(items);
   if (!keys) return { keys: null, start: 0, complete: false };
-  if (!saved || saved.v !== VERSION || saved.instructionsHash !== instructionsHash) {
+  if (!saved || saved.v !== VERSION || saved.instructionsHash !== instructionsHash
+    || (generation !== undefined && saved.generation !== generation)) {
     return { keys, start: 0, complete: false };
   }
   const prefix = alignedPrefix(saved.sent, keys);
@@ -97,7 +98,10 @@ export async function nativeDeltaSwitch(home, env = process.env) {
 // One plan per turn. `tap` must wrap the upstream SSE response: the new prefix is
 // committed only after the page reports a completed turn, so a failed or retried
 // turn re-sends exactly what it sent before.
-export async function createNativeDelta({ home, body, log = () => {}, enabled } = {}) {
+// `generation` identifies the daemon that owns the retained page (its loopback port is
+// allocated per start). A restart means the page, and the history it held, is gone, so
+// state written by an older generation must not license a delta submission.
+export async function createNativeDelta({ home, body, log = () => {}, enabled, generation } = {}) {
   const off = { body, applied: false, saved: 0, sent: 0, commit() {}, tap: response => response };
   if (typeof home !== 'string' || !home) return off;
   const active = enabled === undefined ? await nativeDeltaSwitch(home) : enabled;
@@ -107,11 +111,11 @@ export async function createNativeDelta({ home, body, log = () => {}, enabled } 
   const instructionsHash = digest(typeof body.instructions === 'string' ? body.instructions : '');
   let saved;
   try { saved = await readState(home, identity.threadId); } catch (error) { log('native_delta_state_failed', error); return off; }
-  const plan = planDelta({ items: body.input, saved, instructionsHash });
+  const plan = planDelta({ items: body.input, saved, instructionsHash, generation });
   if (!plan.keys) return off;
   const body2 = { ...body, input: body.input.slice(plan.start) };
   const record = { v: VERSION, threadId: identity.threadId, at: new Date().toISOString(),
-    instructionsHash, sent: plan.keys };
+    instructionsHash, generation, sent: plan.keys };
   let committed = false;
   const commit = async () => {
     if (committed) return;

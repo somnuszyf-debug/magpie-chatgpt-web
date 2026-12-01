@@ -244,7 +244,10 @@ export function nativeClient({ bridge, profileRoot, root = nativeRoot(), fetch =
         ...(peers ? { continuityPeers: peers } : {}) }, signal), binding, signal);
       signal?.throwIfAborted();
       if (!descriptor) return null;
-      const runtime = daemonProxy(descriptor, fetch);
+      // `generation` is the loopback port, allocated per daemon start. Nothing secret
+      // is exposed; it exists so side-cars can tell a restarted daemon (new page, no
+      // history) from the one that accepted an earlier turn.
+      const runtime = { ...daemonProxy(descriptor, fetch), generation: String(descriptor.port ?? '') };
       const wrap = operation => (body, headers, requestSignal, ...rest) => refusing(async () => {
         requestSignal?.throwIfAborted();
         const response = await operation(body, headers, requestSignal, ...rest);

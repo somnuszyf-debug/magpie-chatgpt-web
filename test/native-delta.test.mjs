@@ -111,3 +111,20 @@ test('a divergent history after a lost page re-sends everything', async t => {
   assert.equal(compacted.applied, false);
   assert.equal(compacted.body.input.length, 2);
 });
+
+test('a restarted daemon forces a full send even when the history still matches', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'native-delta-gen-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const threadId = randomUUID();
+  const body = items => ({ instructions: 's', input: items,
+    client_metadata: { 'x-codex-turn-metadata': { thread_id: threadId } } });
+  const first = await createNativeDelta({ home, body: body([message('1', 'a')]), enabled: true, generation: '5001' });
+  await first.commit();
+  const sameDaemon = await createNativeDelta({ home, enabled: true, generation: '5001',
+    body: body([message('1', 'a'), message('2', 'b')]) });
+  assert.deepEqual(sameDaemon.body.input.map(item => item.id), ['2']);
+  const restarted = await createNativeDelta({ home, enabled: true, generation: '5002',
+    body: body([message('1', 'a'), message('2', 'b')]) });
+  assert.equal(restarted.applied, false, 'a new page must receive the whole history again');
+  assert.equal(restarted.body.input.length, 2);
+});
