@@ -90,6 +90,26 @@ function measureInput(input) {
   return { tokens: estimateTextTokens(json ?? ''), chars: (json ?? '').length, images };
 }
 
+// The context-tool route puts only the user's own text into the composer; the
+// system prompt and history travel through `read`. That text is still bound by
+// the measured ~45K composer window, so it needs its own measurement instead of
+// riding the (larger) model-window budget.
+export function lastUserText(input) {
+  for (let index = (Array.isArray(input) ? input.length : 0) - 1; index >= 0; index -= 1) {
+    const message = input[index];
+    if (!message || message.role !== 'user' || message.origin === 'codex_skill') continue;
+    const content = message.content;
+    if (typeof content === 'string' && content.trim()) return content;
+    if (Array.isArray(content)) {
+      const text = content
+        .filter(part => part && part.type === 'input_text' && typeof part.text === 'string')
+        .map(part => part.text).join('\n');
+      if (text.trim()) return text;
+    }
+  }
+  return '';
+}
+
 export function measureNativeInput(body) {
   const tools = Array.isArray(body?.tools) ? body.tools : [];
   const input = Array.isArray(body?.input) ? body.input : [];
@@ -99,6 +119,7 @@ export function measureNativeInput(body) {
   const toolSchema = tools.length ? JSON.stringify(tools) : '';
   const toolSchemaTokens = tools.length ? estimateTextTokens(toolSchema) : 0;
   const imageTokens = measured.images * CHATGPT_WEB_IMAGE_RESERVE_TOKENS;
+  const composerText = lastUserText(input);
   // Conversation history is a retained thread on the page, so only the
   // instruction and this turn occupy the composer. Tool schemas never reach it:
   // the page attaches them through the connector pill instead.
@@ -112,6 +133,8 @@ export function measureNativeInput(body) {
     fixedTokens: CHATGPT_WEB_PLATFORM_RESERVE_TOKENS + instructionsTokens + imageTokens,
     instructionsTokens,
     conversationTokens: measured.tokens,
+    composerChars: composerText.length,
+    composerTokens: estimateTextTokens(composerText),
     toolSchemaTokens,
     // The browser composer is also bounded by characters, and a 400+ tool
     // catalogue can pass the token ceiling while its JSON is still too long.
@@ -144,12 +167,13 @@ export function fitNativeInput(body, slug, { reject = true } = {}) {
     : Math.floor(context.limit * NATIVE_INPUT_BUDGET_RATIO);
   const charCeiling = contextTool ? Number.POSITIVE_INFINITY
     : Math.floor(context.composerChars * NATIVE_INPUT_BUDGET_RATIO);
+  const composerTokenCeiling = Math.floor(context.limit * NATIVE_INPUT_BUDGET_RATIO);
   // inputTokens is what actually lands in the composer: platform reserve, instructions,
   // this turn's history and images. Checking fixedTokens alone ignored the history the
   // native route embeds verbatim, so oversized turns reached the page and only failed
   // there 5-7 s later.
   const fits = estimate => contextTool
-    ? estimate.inputTokens <= ceiling
+    ? estimate.inputTokens <= ceiling && estimate.composerTokens <= composerTokenCeiling
     : estimate.inputTokens <= ceiling && estimate.inputChars <= charCeiling;
   let current = trimLibraryInstructions(body);
   const libraryTrimmed = current !== body;
@@ -167,14 +191,16 @@ export function fitNativeInput(body, slug, { reject = true } = {}) {
     estimate: { ...estimate, contextLimit: context.limit, contextLimitKind: context.kind,
       modelLimit: context.modelLimit ?? context.limit, ceiling, composerCharLimit: context.composerChars,
       charCeiling, toolCompaction: level,
-      libraryInstructionsOmitted: libraryTrimmed, contextTool },
+      libraryInstructionsOmitted: libraryTrimmed, contextTool, composerTokenCeiling },
   };
   if (fits(estimate) || !reject) return result;
   const overChars = !contextTool && estimate.inputChars > charCeiling;
+  const overComposer = contextTool && estimate.composerTokens > composerTokenCeiling;
   const error = new BackendError('contextLength', {
     values: {
-      estimated: overChars ? estimate.inputChars : estimate.inputTokens,
+      estimated: overChars ? estimate.inputChars : overComposer ? estimate.composerTokens : estimate.inputTokens,
       limit: overChars ? context.composerChars
+        : overComposer ? composerTokenCeiling
         : contextTool ? (context.modelLimit ?? context.limit) : context.limit,
       limitKind: context.kind,
       model: typeof body?.model === 'string' ? body.model : 'unknown',
@@ -190,6 +216,8 @@ export function fitNativeInput(body, slug, { reject = true } = {}) {
     systemTokens: estimate.instructionsTokens,
     historyTokens: 0,
     toolSchemaTokens: estimate.toolSchemaTokens,
+    composerTokens: estimate.composerTokens,
+    composerTokenCeiling,
     imageTokens: estimate.imageTokens,
     platformReserveTokens: estimate.platformReserveTokens,
     contextLimit: context.limit,

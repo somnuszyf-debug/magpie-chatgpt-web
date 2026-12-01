@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdtemp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { patchNativeContextTool, nativeContextToolEnabled } from '../src/native/context-tool.mjs';
 import { fitNativeInput } from '../src/native/budget.mjs';
 
@@ -14,6 +14,10 @@ const anchors = [
   'Invoke an exact wire_name returned by codex_tool_inventory. The outer Codex runtime performs the call, approvals, and UI lifecycle.',
   'new Nv({name:t==="safe"?"codex-safe":"codex-native",version:yt},t==="safe"?{instructions:Bv}:void 0)',
   'inputSchema:{...Qr(t),wire_name:de.string().min(1).max(1000)',
+  'inputSchema:{...Qr(t),query:de.string().max(500).optional()',
+  'function Qr(e){return e==="safe"?{request_id:vl}:{turn_token:$v}}',
+  'function eo(e,t){let n=e==="safe"?"request_id":"turn_token",r=t[n];if(typeof r!=="string")throw Error(`${n} is required`);return r}',
+  'await n.connect(Am(new Lv,yl))}',
   'async captureSubmissionBaseline(e,t,n=[],r){if(r!==void 0&&(!/^turn_[A-Za-z0-9_-]{32}$/.test(r)||!t?.includes(r)))throw Error("ChatGPT submission identity does not match its prepared prompt");',
   'async userMessageMatchesSubmission(e,t,n,r){return await this.withExpandedUserMessage(e,async(o)=>{if(r!==void 0)return',
   '"Copy turn_token exactly from the current request: turn_ followed by 32 case-sensitive characters. Do not guess or reuse an earlier token."',
@@ -24,69 +28,66 @@ function synthetic() {
   return `/* pinned cli */\n${anchors.join('\n')}\n`;
 }
 
-test('context tool patch rewrites the prepare path and broker surface', () => {
+function helperApi(out, processLike = process) {
+  const helpers = out.slice(out.indexOf('var __magpieTurnContexts'));
+  return new Function('process', `${helpers}\nreturn {
+    stash:magpieStashTurnContext, read:magpieReadTurnContext, open:magpieOpenTurnContext,
+    plain:magpiePlainText, env:magpieEnvironment, workspace:magpieOpenWorkspace,
+    readWorkspace:magpieReadWorkspace, instructions:magpieNativeInstructions,
+    register:magpieRegisterWorkspaceTools, tokens:__magpieWorkspaceTokens,
+  };`)(processLike);
+}
+
+test('the patch rewrites the composer, broker and MCP surface', () => {
   const out = patchNativeContextTool(synthetic());
   assert.match(out, /magpieStashTurnContext\(n,be\)/);
-  assert.match(out, /codex\.control\.context_open/);
-  assert.match(out, /codex\.control\.context_read/);
-  assert.match(out, /"submit_compaction_handoff","context_open","context_read"\]\.includes\(e\.method\)/);
-  assert.match(out, /if\(e\.method==="context_open"\)return magpieOpenTurnContext\(this\)/);
-  assert.match(out, /if\(e\.method==="context_read"\)return magpieReadTurnContext/);
   assert.match(out, /return\{text:mt\|\|"Continue the current Codex task\."/);
   assert.equal(out.split('"<codex_context_json>",be,"</codex_context_json>"').length - 1, 1,
     'the original composer return stays as the fallback');
-  assert.equal(out.split('...qe].join(').length - 1, 1, 'only the inline fallback keeps the long footer');
+  assert.match(out, /"submit_compaction_handoff","context_open","context_read","workspace_open","workspace_read"\]\.includes\(e\.method\)/);
+  assert.match(out, /if\(e\.method==="workspace_open"\)return magpieOpenWorkspace\(this,e\.path\)/);
+  assert.match(out, /if\(e\.method==="workspace_read"\)return magpieReadWorkspace\(e\.token,e\.workspaceId,e\.path,e\.offset,e\.limit\)/);
+  assert.match(out, /magpieRegisterWorkspaceTools\(n,e,t\);/);
+  assert.match(out, /n\.registerTool\("open_workspace"/);
+  assert.match(out, /n\.registerTool\("read"/);
+  assert.match(out, /__magpieWorkspaceTokens\.get\(t\.workspace_id\)/);
+  assert.match(out, /turn_token:\$v\.optional\(\),workspace_id:de\.string\(\)\.optional\(\)/);
+  assert.match(out, /workspace_id:de\.string\(\)\.optional\(\),wire_name/);
+  assert.match(out, /workspace_id:de\.string\(\)\.optional\(\),query/);
   assert.match(out, /magpieNativeInstructions\(\)/);
-  assert.match(out, /turn_token:\$v\.optional\(\)/);
-  assert.match(out, /call codex_tool_call with wire_name \\"codex\.control\.context_open\\"/);
-  assert.match(out, /turn_0{32}/);
-  assert.match(out, /Only codex\.control\.context_open accepts the placeholder/);
-  assert.match(out, /When calling codex\.control\.context_open before you have a token, pass turn_0{32}/);
-  assert.match(out, /Before answering any task message, call this tool with wire_name/);
-  assert.match(out, /!magpieContextToolEnabled\(\)&&!t\?\.includes\(r\)/);
-  assert.match(out, /if\(r!==void 0&&!magpieContextToolEnabled\(\)\)return/);
+  assert.doesNotMatch(out, /Before answering any task message, call this tool with wire_name/);
 });
 
-test('context tool patch is idempotent-safe and rejects already patched input', () => {
+test('the patch is idempotent-safe and rejects already patched input', () => {
   const once = patchNativeContextTool(synthetic());
   assert.throws(() => patchNativeContextTool(once), /already patched/);
 });
 
-test('context tool helpers chunk, bound and reject unknown turns', () => {
-  const out = patchNativeContextTool(synthetic());
-  const helpers = out.slice(out.indexOf('var __magpieTurnContexts'));
-  const api = new Function('process', `${helpers}\nreturn {stash:magpieStashTurnContext,read:magpieReadTurnContext,enabled:magpieContextToolEnabled};`)({ env: {} });
+test('the context helpers chunk, bound and reject unknown turns', () => {
+  const api = helperApi(patchNativeContextTool(synthetic()));
   api.stash('turn_a', 'x'.repeat(450));
   const first = api.read('turn_a', 0, 200);
   assert.equal(first.total, 450);
-  assert.equal(first.offset, 0);
   assert.equal(first.text.length, 200);
   assert.equal(first.next_offset, 200);
-  const last = api.read('turn_a', first.next_offset, 200);
-  assert.equal(last.text.length, 200);
-  assert.equal(last.next_offset, 400);
-  const tail = api.read('turn_a', last.next_offset, 200);
+  const tail = api.read('turn_a', 400, 200);
   assert.equal(tail.text.length, 50);
   assert.equal(tail.next_offset, null);
   assert.throws(() => api.read('turn_missing', 0, 10), /not available/);
   assert.throws(() => api.read('turn_a', 900, 10), /outside/);
-  assert.equal(api.enabled(), true);
-  assert.equal(new Function('process', `${helpers}\nreturn magpieContextToolEnabled();`)({ env: { MAGPIE_CONTEXT_TOOL: '0' } }), false);
+  assert.equal(nativeContextToolEnabled(), true);
+  assert.equal(nativeContextToolEnabled({ MAGPIE_CONTEXT_TOOL: '0' }), false);
 });
 
-test('context tool keeps only the newest sixteen turns', () => {
-  const out = patchNativeContextTool(synthetic());
-  const helpers = out.slice(out.indexOf('var __magpieTurnContexts'));
-  const api = new Function('process', `${helpers}\nreturn {stash:magpieStashTurnContext,read:magpieReadTurnContext};`)({ env: {} });
+test('only the newest sixteen turns are kept', () => {
+  const api = helperApi(patchNativeContextTool(synthetic()));
   for (let index = 0; index < 20; index += 1) api.stash(`turn_${index}`, `ctx-${index}`);
   assert.throws(() => api.read('turn_0', 0, 10), /not available/);
   assert.equal(api.read('turn_19', 0, 10).text, 'ctx-19');
 });
 
-test('plain turns send the user text verbatim and context_open finds the newest live turn', () => {
-  const out = patchNativeContextTool(synthetic());
-  const helpers = out.slice(out.indexOf('var __magpieTurnContexts'));
-  const api = new Function('process', `${helpers}\nreturn {plain:magpiePlainText,stash:magpieStashTurnContext,open:magpieOpenTurnContext,instructions:magpieNativeInstructions};`)({ env: {} });
+test('plain turns send the user text verbatim and the live turn is found without a token', () => {
+  const api = helperApi(patchNativeContextTool(synthetic()));
   assert.equal(api.plain([{ role: 'assistant', content: 'x' }, { role: 'user', content: 'hello' }]), 'hello');
   assert.equal(api.plain([{ role: 'user', content: [{ type: 'input_text', text: 'a' }, { type: 'input_text', text: 'b' }] }]), 'a\nb');
   assert.equal(api.plain([{ role: 'user', origin: 'codex_skill', content: 'skill' }, { role: 'user', content: 'task' }]), 'task');
@@ -96,11 +97,85 @@ test('plain turns send the user text verbatim and context_open finds the newest 
   api.stash('turn_new', 'new');
   assert.deepEqual(api.open({ channels }), { turn_token: 'turn_new', total: 3, offset: 0 });
   assert.throws(() => api.open({ channels: new Map() }), /not available/);
-  assert.match(api.instructions(), /codex\.control\.context_open/);
-  assert.match(api.instructions(), /system > developer > user/);
 });
 
-test('budget uses the model window when the context tool carries the prompt', () => {
+test('open_workspace returns the DevSpace card and read serves context and files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'magpie-ws-'));
+  const home = await mkdtemp(join(tmpdir(), 'magpie-home-'));
+  await writeFile(join(root, 'AGENTS.md'), '# project rules\n');
+  await mkdir(join(root, 'sub'), { recursive: true });
+  await writeFile(join(root, 'sub', 'AGENTS.md'), '# nested rules\n');
+  await mkdir(join(root, 'other'), { recursive: true });
+  await writeFile(join(root, 'other', 'AGENTS.md'), '# other rules\n');
+  await mkdir(join(home, '.codex', 'skills', 'demo-skill'), { recursive: true });
+  await writeFile(join(home, '.codex', 'skills', 'demo-skill', 'SKILL.md'),
+    '---\nname: demo-skill\ndescription: A demo skill.\n---\n# Demo\n');
+
+  const processLike = { env: { USERPROFILE: home, HOME: home }, cwd: () => root };
+  const api = helperApi(patchNativeContextTool(synthetic()), processLike);
+  const context = JSON.stringify({ version: 3, system: 'SYS', messages: [
+    { role: 'user', content: [{ type: 'input_text',
+      text: `<environment_context><cwd>${join(root, 'sub')}</cwd><filesystem><workspace_roots><root>${root}</root></workspace_roots></filesystem></environment_context>` }] },
+    { role: 'user', content: 'hello' },
+  ] });
+  api.stash('turn_ws', context);
+  const server = { channels: new Map([['turn_ws', { completionCommitted: false }]]) };
+
+  const card = await api.workspace(server);
+  assert.match(card.workspace_id, /^ws_[a-f0-9]{16}$/);
+  assert.equal(card.root, root);
+  assert.equal(card.mode, 'checkout');
+  assert.deepEqual(card.agents_files.map(file => file.path), [join(root, 'AGENTS.md'), join(root, 'sub', 'AGENTS.md')]);
+  assert.deepEqual(card.available_agents_files.map(file => file.path), [join(root, 'other', 'AGENTS.md')]);
+  assert.deepEqual(card.skills, [{ name: 'demo-skill', description: 'A demo skill.', path: join(home, '.codex', 'skills', 'demo-skill', 'SKILL.md') }]);
+  assert.match(card.instruction, /Keep reusing it while working/);
+
+  assert.equal((await api.readWorkspace('turn_ws', card.workspace_id, 'codex://system', 0, 10)).text, 'SYS');
+  assert.match((await api.readWorkspace('turn_ws', card.workspace_id, 'codex://messages', 0, 4_000)).text, /hello/);
+  assert.equal((await api.readWorkspace('turn_ws', card.workspace_id, 'AGENTS.md', 0, 20)).text, '# project rules\n');
+  assert.equal((await api.readWorkspace('turn_ws', card.workspace_id,
+    join(home, '.codex', 'skills', 'demo-skill', 'SKILL.md'), 0, 20)).path,
+  join(home, '.codex', 'skills', 'demo-skill', 'SKILL.md'));
+  await assert.rejects(api.readWorkspace('turn_ws', card.workspace_id, 'C:/Windows/win.ini', 0, 10), /outside the workspace/);
+});
+
+test('open_workspace hides the turn token and read reuses it', async () => {
+  const patched = patchNativeContextTool(synthetic());
+  const chain = () => {
+    const value = { optional() { return value; }, describe() { return value; }, enum() { return value; },
+      int() { return value; }, min() { return value; }, max() { return value; } };
+    return value;
+  };
+  const calls = [];
+  const broker = async (socket, message) => {
+    calls.push(message);
+    if (message.method === 'workspace_open') {
+      return { workspace_id: 'ws_test', root: 'R', turn_token: 'turn_cached', agents_files: [], skills: [] };
+    }
+    return { path: message.path, text: 'ok' };
+  };
+  const tools = [];
+  const scope = new Function('process', 'de', 'Le', 'ui',
+    `${patched.slice(patched.indexOf('var __magpieTurnContexts'))}
+     return {register:magpieRegisterWorkspaceTools,tokens:__magpieWorkspaceTokens};`)(process,
+  { string: chain, number: chain, enum: chain }, broker,
+  value => ({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value }));
+  scope.register({ registerTool(name, config, handler) { tools.push({ name, config, handler }); } },
+    { brokerSocketPath: 'S' }, 'native');
+  assert.deepEqual(tools.map(tool => tool.name), ['open_workspace', 'read']);
+
+  const opened = await tools[0].handler({}, { signal: undefined });
+  assert.equal(opened.structuredContent.workspace_id, 'ws_test');
+  assert.equal('turn_token' in opened.structuredContent, false);
+  assert.equal(scope.tokens.get('ws_test'), 'turn_cached');
+
+  const read = await tools[1].handler({ workspace_id: 'ws_test', path: 'codex://system', offset: 0 }, { signal: undefined });
+  assert.equal(read.structuredContent.text, 'ok');
+  assert.deepEqual(calls.at(-1), { method: 'workspace_read', token: 'turn_cached', workspaceId: 'ws_test',
+    path: 'codex://system', offset: 0 });
+});
+
+test('budget still uses the model window when the context tool carries the prompt', () => {
   const instructions = 'a'.repeat(400_000);
   const body = { model: 'gpt-6', instructions, input: [{ role: 'user', content: [{ type: 'input_text', text: 'hi' }] }] };
   const previous = process.env.MAGPIE_CONTEXT_TOOL;
@@ -123,5 +198,6 @@ test('pinned CLI keeps all context tool anchors', { skip: !process.env.NATIVE_RE
   const source = await readFile(entry, 'utf8');
   const out = patchNativeContextTool(source);
   assert.ok(out.length > source.length);
-  assert.match(out, /magpieReadTurnContext/);
+  assert.match(out, /magpieRegisterWorkspaceTools/);
+  assert.match(out, /open_workspace/);
 });

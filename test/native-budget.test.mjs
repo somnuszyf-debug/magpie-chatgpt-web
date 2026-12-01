@@ -28,14 +28,26 @@ test('the tool catalogue is diagnostic; it is not charged to the composer', () =
   assert.doesNotThrow(() => fitNativeInput(body, 'gpt-6-sol'));
 });
 
-test('an oversized history is rejected against the model window on the context-tool route', () => {
+test('an oversized user message is rejected against the composer on the context-tool route', () => {
   const body = { instructions: '', input: [message('the quick brown fox '.repeat(20_000))], tools: [] };
   assert.throws(() => fitNativeInput(body, 'gpt-6-sol'), error => {
     assert.equal(error.code, 'contextLength');
     assert.equal(error.toJSON().values.unit, 'tokens');
-    assert.equal(error.toJSON().values.limit, '90000');
+    assert.equal(error.toJSON().values.limit, '40500');
     assert.equal(error.usage.route, 'native');
     assert.equal(error.usage.contextTool, true);
+    assert.ok(error.usage.composerTokens > 40_500);
+    return true;
+  });
+});
+
+test('an oversized system prompt is rejected against the model window on the context-tool route', () => {
+  const body = { instructions: 'the quick brown fox '.repeat(20_000), input: [message('hi')], tools: [] };
+  assert.throws(() => fitNativeInput(body, 'gpt-6-sol'), error => {
+    assert.equal(error.code, 'contextLength');
+    assert.equal(error.toJSON().values.limit, '90000');
+    assert.equal(error.usage.contextTool, true);
+    assert.ok(error.usage.composerTokens < 100);
     return true;
   });
 });

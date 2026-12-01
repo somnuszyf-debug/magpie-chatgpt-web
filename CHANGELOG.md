@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.32 — 2026-12-01
+
+- **The ChatGPT side is now DevSpace-shaped: `open_workspace` + `read`, no
+  transport contract in the composer.** The user's message is still sent
+  verbatim, but the model now starts by calling `open_workspace`, which returns
+  `workspace_id`, the workspace root, the AGENTS.md chain (contents included),
+  nested instruction files, the discovered skills (`SKILL.md` name/description/
+  path), and one short instruction line. `read` then serves AGENTS.md, skill
+  files and arbitrary workspace files, plus `codex://system`,
+  `codex://messages` and `codex://turn` for the Codex context.
+- **The turn token no longer reaches the model.** `open_workspace` resolves the
+  live turn inside the serve process and returns only `workspace_id`; the MCP
+  process caches `workspace_id -> turn_token`, and every `codex_*` tool accepts
+  `workspace_id` instead of `turn_token`. `turn_token` stays optional for
+  cached clients.
+- **The composer budget checks the user text itself.** With the context tool
+  enabled the 45K browser boundary now measures the plain user message rather
+  than the (larger) model window, so a pasted wall of text fails preflight
+  instead of failing 5-7 s later inside ChatGPT.
+- **MCP instructions mirror DevSpace.** "Call open_workspace … then reuse the
+  returned workspace_id … Follow instructions returned by open_workspace …
+  use read …" replaces the "you are the model backend" contract.
+
 ## 0.5.31 — 2026-12-01
 
 - **The imperative comes first in the tool description.** The context-tool rule
