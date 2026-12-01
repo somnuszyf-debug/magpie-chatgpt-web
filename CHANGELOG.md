@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.34 — 2026-12-01
+
+- **Connector snapshots are rebuilt when the MCP manifest moves.** ChatGPT
+  freezes a connector's tool list and `mcp_server_instructions` at creation
+  time: `PATCH` returns 405 and `/sync`, `/refresh`, `/actions/sync` all return
+  404. A connector that outlived a plugin update therefore kept serving the old
+  tools and the old persona, which is why the same `在吗？` answered with the
+  Codex greeting in one chat and plain ChatGPT in another. Provisioning now
+  stores a SHA-256 fingerprint of the manifest version, tool list and
+  instructions; when it changes, the stale connector is deleted
+  (`DELETE /backend-api/aip/connectors/{id}`) and recreated. Editing
+  `~/.codex/AGENTS.md` alone moves the fingerprint, so the persona can be fixed
+  without a code change. A crash between the delete and the create keeps the
+  doomed ID in the checkpoint and is retried instead of leaking an orphan.
+  A pending create is only adopted when it was stamped with the current
+  fingerprint.
+
 ## 0.5.33 — 2026-12-01
 
 - **The Codex persona now travels with the connector, not just with

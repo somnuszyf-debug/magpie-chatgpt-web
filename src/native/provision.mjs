@@ -2,6 +2,7 @@ import { readFile, writeFile, rename, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { nativeManifestFingerprint } from './manifest.mjs';
 
 const PLATFORM = 'https://platform.openai.com';
 const API = 'https://api.openai.com';
@@ -198,7 +199,10 @@ async function loadState(stateFile, profileId, connectorName) {
     if (state.tunnelId) requireValue(TUNNEL_ID.test(state.tunnelId));
     if (state.runtimeKey) requireValue(typeof state.runtimeKey === 'string' && /^sk-\S+$/.test(state.runtimeKey));
     if (state.connectorId) idOf(state.connectorId);
+    if (state.staleConnectorId) idOf(state.staleConnectorId);
     if (state.linkId) idOf(state.linkId);
+    if (state.manifestFingerprint) requireValue(/^[0-9a-f]{64}$/.test(state.manifestFingerprint));
+    if (state.connectorCreateFingerprint) requireValue(/^[0-9a-f]{64}$/.test(state.connectorCreateFingerprint));
     requireValue(!state.runtimeKey || state.tunnelId);
     requireValue(!state.connectorId || state.runtimeKey);
     requireValue(!state.linkId || state.connectorId);
@@ -324,6 +328,23 @@ export async function provisionNativeHarness({
     const state = await loadState(stateFile, profileId, connectorName);
     delete state.verified;
     const persist = () => saveState(stateFile, state);
+    // ChatGPT freezes the connector's tool list and mcp_server_instructions at
+    // creation time (PATCH is 405; /sync and /refresh are 404). A connector that
+    // outlives a plugin update therefore keeps serving the old tools and the old
+    // persona. Fingerprint the snapshot inputs and rebuild when they move; a
+    // state file from before this field existed counts as stale so the first
+    // upgrade replaces the frozen connector.
+    const fingerprint = nativeManifestFingerprint();
+    const rebuild = state.manifestFingerprint !== fingerprint;
+    if (rebuild) {
+      // Keep the doomed ID in the checkpoint so a crash between this point and
+      // the DELETE is retried instead of leaking an orphan connector.
+      if (state.connectorId) state.staleConnectorId = state.connectorId;
+      delete state.connectorId;
+      delete state.linkId;
+      delete state.permissionGranted;
+      delete state.verified;
+    }
     stage = 'platformSignin';
     const platform = await newPage();
     const session = await capturePlatformSession(platform, { timeoutMs: uiTimeoutMs });
@@ -406,9 +427,23 @@ export async function provisionNativeHarness({
 
     stage = 'connectorCreate';
     let connector;
+    const deleteConnector = async id => {
+      const removed = await request(`/backend-api/aip/connectors/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      // 404 means it is already gone, which is the state we want.
+      requireValue(removed.status === 404 || (removed.status >= 200 && removed.status < 300), stage);
+    };
+    if (state.staleConnectorId) {
+      // Remove before any lookup: exactResource asserts a single connector per
+      // name, so the old one has to be gone before the new one is created.
+      await deleteConnector(state.staleConnectorId);
+      delete state.staleConnectorId;
+      await persist();
+    }
     if (state.connectorId) {
       connector = connectorFrom(checked(await request(`/backend-api/aip/connectors/${encodeURIComponent(state.connectorId)}?include_actions=true`), stage));
       requireValue(connector?.id === state.connectorId && connector.name === connectorName && connector.tunnel_id === state.tunnelId);
+      state.manifestFingerprint = fingerprint;
+      await persist();
     } else {
       // Follow cursor pages when provided; an unavailable list (404) falls back
       // to the persisted connector ID on subsequent runs.
@@ -428,11 +463,25 @@ export async function provisionNativeHarness({
         if (cursor) { requireValue(!seen.has(cursor), stage); seen.add(cursor); }
       } while (cursor);
       if (connector) requireValue(connector.tunnel_id === state.tunnelId);
-      else {
+      if (connector && rebuild) {
+        if (state.connectorCreatePending && state.connectorCreateFingerprint === fingerprint) {
+          // The orphan was created by this manifest; only its response was lost,
+          // so adopt it instead of churning another connector.
+          delete state.connectorCreatePending;
+          delete state.connectorCreateFingerprint;
+        } else {
+          // The fingerprint moved (or the pending create predates this
+          // manifest): this connector carries a frozen snapshot.
+          await deleteConnector(connector.id);
+          connector = undefined;
+        }
+      }
+      if (!connector) {
         // A lost creation response cannot be recovered from a 404 list. Do not
         // duplicate an unknown remote result; leave the intent for recovery.
         requireValue(!state.connectorCreatePending || !listingUnavailable, stage);
         state.connectorCreatePending = true;
+        state.connectorCreateFingerprint = fingerprint;
         await persist();
         connector = connectorFrom(checked(await request('/backend-api/aip/connectors/mcp', {
           method: 'POST', body: {
@@ -443,6 +492,8 @@ export async function provisionNativeHarness({
       }
       state.connectorId = idOf(connector?.id, stage);
       delete state.connectorCreatePending;
+      delete state.connectorCreateFingerprint;
+      state.manifestFingerprint = fingerprint;
       await persist();
     }
 

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { patchNativeContextTool, nativeContextToolEnabled } from '../src/native/context-tool.mjs';
 import { fitNativeInput } from '../src/native/budget.mjs';
+import { nativeInstructionsText, nativeManifestFingerprint } from '../src/native/manifest.mjs';
 
 const anchors = [
   'let be=ou(JSON.stringify({version:3,system:d,messages:D}));return{text:[...p,...re,...h,...m,...w,...g,ve,"```text","<codex_context_json>",be,"</codex_context_json>","```",...qe].join(`\n`),images:L,...O}',
@@ -61,6 +62,15 @@ test('the patch rewrites the composer, broker and MCP surface', () => {
 test('the patch is idempotent-safe and rejects already patched input', () => {
   const once = patchNativeContextTool(synthetic());
   assert.throws(() => patchNativeContextTool(once), /already patched/);
+});
+
+test('the emitted instructions equal the manifest that is fingerprinted', () => {
+  const out = patchNativeContextTool(synthetic());
+  const api = helperApi(out);
+  assert.equal(api.instructions(), nativeInstructionsText());
+  const global = api.instructions().split('Call open_workspace when starting work')[0];
+  assert.match(global, /^Global Codex home instructions from ~\/\.codex\/AGENTS\.md\./);
+  assert.equal(nativeManifestFingerprint(), nativeManifestFingerprint());
 });
 
 test('the context helpers chunk, bound and reject unknown turns', () => {

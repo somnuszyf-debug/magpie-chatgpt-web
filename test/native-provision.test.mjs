@@ -217,6 +217,7 @@ class FakeServer {
     this.tunnels = [];
     this.keys = [];
     this.connectors = [];
+    this.deleted = [];
     this.link = null;
     this.created = { tunnel: 0, key: 0, connector: 0, link: 0, permission: 0 };
     this.calls = [];
@@ -292,6 +293,16 @@ class FakeServer {
         return jsonResponse({ connectors: [], next_cursor: 'page-two', has_more: true });
       }
       return jsonResponse({ connectors: this.connectors });
+    }
+    if (path.startsWith('/backend-api/aip/connectors/') && options.method === 'DELETE') {
+      this.trip('connectorDelete');
+      const id = decodeURIComponent(path.split('/').pop());
+      this.deleted.push(id);
+      const index = this.connectors.findIndex(item => item.id === id);
+      if (index === -1) return jsonResponse({ message: LEAK }, 404);
+      this.connectors.splice(index, 1);
+      if (this.link?.connector_id === id) this.link = null;
+      return jsonResponse(null, 204);
     }
     if (path.endsWith('/connectors/mcp')) {
       this.trip('connectorCreate');
@@ -479,7 +490,7 @@ for (const point of ['tunnelCreated', 'connectorCreated', 'linkCreated', 'permis
   });
 }
 
-test('existing exact tunnel, connector on a later page, and active full-access link are reused', async t => {
+test('existing exact tunnel is reused; an unverified connector is replaced', async t => {
   const { options, server } = await fixture(t);
   server.tunnels = [{ id: OTHER_TUNNEL, name: `${NAME} other` }, { id: TUNNEL, name: NAME }];
   server.connectors = [
@@ -489,7 +500,10 @@ test('existing exact tunnel, connector on a later page, and active full-access l
   server.link = { id: 'link-one', name: NAME, connector_id: 'connector-one', auth_status: 'ACTIVE', apps_privacy_control: 'full_access' };
   server.pagedList = true;
   await provision(options);
-  assert.deepEqual(server.created, { tunnel: 0, key: 1, connector: 0, link: 0, permission: 0 });
+  // No state file means no fingerprint, so the snapshot is untrusted: the
+  // found connector is dropped and rebuilt with the current manifest.
+  assert.deepEqual(server.deleted, ['connector-one']);
+  assert.deepEqual(server.created, { tunnel: 0, key: 1, connector: 1, link: 1, permission: 1 });
   assert.ok(server.calls.some(call => call.path.includes('cursor=page-two')));
 });
 
@@ -499,6 +513,78 @@ test('list 404 falls back to checkpoint; subsequent run does not create a connec
   await provision(options);
   await provision(options);
   assert.equal(server.created.connector, 1);
+});
+
+test('manifest fingerprint is stamped and an unchanged manifest reuses the connector', async t => {
+  const { options, server, state } = await fixture(t);
+  await provision(options);
+  const first = await state();
+  assert.match(first.manifestFingerprint, /^[0-9a-f]{64}$/);
+  await provision(options);
+  assert.deepEqual(server.deleted, []);
+  assert.equal(server.created.connector, 1);
+  assert.equal((await state()).manifestFingerprint, first.manifestFingerprint);
+});
+
+test('a moved manifest deletes the frozen connector and creates a fresh one', async t => {
+  const { options, server, state } = await fixture(t);
+  await provision(options);
+  const checkpoint = await state();
+  await writeFile(options.stateFile, `${JSON.stringify({ ...checkpoint, manifestFingerprint: 'a'.repeat(64) }, null, 2)}\n`);
+  const result = await provision(options);
+  assert.deepEqual(server.deleted, ['connector-one']);
+  assert.equal(server.created.connector, 2);
+  assert.equal(result.connectorId, 'connector-one');
+  const after = await state();
+  assert.notEqual(after.manifestFingerprint, 'a'.repeat(64));
+  assert.equal(after.staleConnectorId, undefined);
+  assert.equal(after.verified, true);
+});
+
+test('a state file predating the fingerprint field rebuilds once', async t => {
+  const { options, server, state } = await fixture(t);
+  await provision(options);
+  const checkpoint = await state();
+  delete checkpoint.manifestFingerprint;
+  await writeFile(options.stateFile, `${JSON.stringify(checkpoint, null, 2)}\n`);
+  await provision(options);
+  assert.deepEqual(server.deleted, ['connector-one']);
+  assert.equal(server.created.connector, 2);
+  await provision(options);
+  assert.equal(server.deleted.length, 1, 'the rebuild is not repeated');
+});
+
+test('an interrupted rebuild after the delete does not delete twice', async t => {
+  const { options, server, state } = await fixture(t);
+  await provision(options);
+  const checkpoint = await state();
+  await writeFile(options.stateFile, `${JSON.stringify({ ...checkpoint, manifestFingerprint: 'b'.repeat(64) }, null, 2)}\n`);
+  server.failAt = 'connectorCreated';
+  await rejectsSafely(() => provision(options), 'connectorCreate');
+  assert.equal((await state()).staleConnectorId, undefined);
+  await provision(options);
+  assert.deepEqual(server.deleted, ['connector-one']);
+  assert.equal(server.created.connector, 2);
+  assert.equal((await state()).verified, true);
+});
+
+test('a pending create from an older manifest is replaced, not adopted', async t => {
+  const { options, server, state } = await fixture(t);
+  await provision(options);
+  const checkpoint = await state();
+  // Simulate: the old connector's create response was lost, so the state has a
+  // pending marker stamped with a fingerprint that has since moved.
+  await writeFile(options.stateFile, `${JSON.stringify({
+    ...checkpoint, manifestFingerprint: 'c'.repeat(64), connectorCreatePending: true,
+    connectorCreateFingerprint: 'd'.repeat(64),
+  }, null, 2)}\n`);
+  await provision(options);
+  assert.deepEqual(server.deleted, ['connector-one']);
+  assert.equal(server.created.connector, 2);
+  const after = await state();
+  assert.equal(after.connectorCreatePending, undefined);
+  assert.equal(after.connectorCreateFingerprint, undefined);
+  assert.equal(after.verified, true);
 });
 
 test('a failed connector listing other than 404 does not permit blind creation', async t => {

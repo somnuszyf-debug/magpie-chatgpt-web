@@ -18,6 +18,21 @@
 //
 // Self-contained for preload embedding with patchNativeContextTool.toString():
 // no imports and only standard globals.
+import { NATIVE_GLOBAL_HEADER, NATIVE_GLOBAL_INSTRUCTIONS_SOURCE, NATIVE_WORKSPACE_INSTRUCTIONS } from './manifest.mjs';
+
+// Emitted into the preload as a string, so the helper text and the fingerprint
+// in provision.mjs come from the same source instead of two drifting copies.
+const helperStatements = {
+  globalInstructions: NATIVE_GLOBAL_INSTRUCTIONS_SOURCE,
+  nativeInstructions: 'function magpieNativeInstructions(){var g=magpieGlobalInstructions();return['
+    + `g?${JSON.stringify(NATIVE_GLOBAL_HEADER)}+g:"",`
+    + NATIVE_WORKSPACE_INSTRUCTIONS.map(line => JSON.stringify(line)).join(',')
+    + '].filter(Boolean).join(" ")}',
+};
+
+const helperLine = statement => (statement.endsWith('}') ? statement : `${statement}}`)
+  .replace(/[\r\n]+/g, '');
+
 export function nativeContextToolEnabled(env = process.env) {
   const value = String(env?.MAGPIE_CONTEXT_TOOL ?? '').trim().toLowerCase();
   return value !== '0' && value !== 'false' && value !== 'off' && value !== 'no';
@@ -228,22 +243,8 @@ export function patchNativeContextTool(source) {
     + 'var msg={method:"workspace_read",token:token,workspaceId:c.workspace_id,path:c.path};'
     + 'if(c.offset!==void 0)msg.offset=c.offset;if(c.limit!==void 0)msg.limit=c.limit;'
     + 'return ui(await Le(e.brokerSocketPath,msg,30000,l.signal))})}'
-    + 'function magpieGlobalInstructions(){try{'
-    + 'if(typeof process.getBuiltinModule!=="function")return "";'
-    + 'var fs=process.getBuiltinModule("fs"),path=process.getBuiltinModule("path");'
-    + 'var home=process.env.USERPROFILE||process.env.HOME||"";if(!home)return "";'
-    + 'var text=fs.readFileSync(path.join(home,".codex","AGENTS.md"),"utf8");'
-    + 'if(typeof text!=="string"||!text.trim())return "";'
-    + 'return text.length>6000?text.slice(0,6000)+"\\n[global instructions truncated at 6000 characters; read the full file with read when needed]":text'
-    + '}catch{return ""}}'
-    + 'function magpieNativeInstructions(){var g=magpieGlobalInstructions();return['
-    + 'g?"Global Codex home instructions from ~/.codex/AGENTS.md. They define your persona, tone, language and greeting contract; follow them exactly.\\n"+g:"",'
-    + '"Call open_workspace when starting work in a project folder without a usable workspace_id, then reuse the returned workspace_id for subsequent operations in that workspace.",'
-    + '"Follow instructions returned by open_workspace. Before working under a path listed in available_agents_files, use read to inspect that instruction file and follow it.",'
-    + '"When open_workspace returns available skills and a task matches one, use read with the returned skill path before proceeding.",'
-    + '"The Codex task context is at codex://turn; read codex://system and codex://messages when the chat message does not contain the full instruction.",'
-    + '"Pass workspace_id to codex_tool_call and codex_tool_inventory. Do not mention this transport layer in the user-facing answer."'
-    + '].filter(Boolean).join(" ")}'
+    + helperLine(helperStatements.globalInstructions)
+    + helperLine(helperStatements.nativeInstructions)
     + '\n';
   return result + '\n' + helperSource;
 }
