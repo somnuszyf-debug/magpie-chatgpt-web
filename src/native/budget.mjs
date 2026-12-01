@@ -3,6 +3,10 @@
 // tool definitions (~1.6 MB of schema text), and the measured browser boundary
 // sits between 229 KB (passes) and 267 KB (fails after 90-100 s with a 502), so
 // the native route needs the same preflight the text route already had.
+//
+// The binding limit is tokens, not characters: measured 45,149 pass / 45,422 fail.
+// Tool schemas never enter the composer (they travel through the connector pill),
+// so they are diagnostics here, not budget.
 import { BackendError } from '../../backend/guard.mjs';
 import { compactResponsesTools } from '../tool-emulation.mjs';
 import {
@@ -20,6 +24,46 @@ import {
 // on JSON-heavy payloads; the margin keeps a pass from landing on the boundary.
 export const NATIVE_INPUT_BUDGET_RATIO = 0.9;
 const COMPACTION_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const LIBRARY_BLOCK = /<!--\s*magpie:begin\b[\s\S]*?<!--\s*magpie:end\s*-->/i;
+const LIBRARY_OMITTED = '[Magpie Library instructions omitted: this turn must fit the ChatGPT Web '
+  + 'composer, which rejects the full block. Manage the block in Magpie Library if the model needs it.]';
+
+// Magpie Library injects its shared instructions into AGENTS.md behind this marker. On the audited
+// machine that block was 97,506 of 97,565 characters (36,805 of 36,822 tokens), which alone exceeds
+// the composer boundary. It is transport bookkeeping for the local Codex home, not part of the
+// task, so the native route drops it instead of refusing every turn.
+function trimLibraryText(text) {
+  if (typeof text !== 'string' || !text.includes('magpie:begin')) return text;
+  return LIBRARY_BLOCK.test(text) ? text.replace(LIBRARY_BLOCK, LIBRARY_OMITTED) : text;
+}
+
+function trimLibraryDeep(value) {
+  if (typeof value === 'string') return trimLibraryText(value);
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map(item => {
+      const trimmed = trimLibraryDeep(item);
+      if (trimmed !== item) changed = true;
+      return trimmed;
+    });
+    return changed ? next : value;
+  }
+  if (value && typeof value === 'object') {
+    let next;
+    for (const [key, child] of Object.entries(value)) {
+      const trimmed = trimLibraryDeep(child);
+      if (trimmed === child) continue;
+      next ??= { ...value };
+      next[key] = trimmed;
+    }
+    return next ?? value;
+  }
+  return value;
+}
+
+export function trimLibraryInstructions(body) {
+  return trimLibraryDeep(body);
+}
 
 export function nativeContextLimit(slug) {
   const value = typeof slug === 'string' ? slug : '';
@@ -52,15 +96,16 @@ export function measureNativeInput(body) {
   const toolSchemaTokens = tools.length ? estimateTextTokens(toolSchema) : 0;
   const imageTokens = measured.images * CHATGPT_WEB_IMAGE_RESERVE_TOKENS;
   // Conversation history is a retained thread on the page, so only the
-  // instruction, this turn and the tool catalogue occupy the composer.
-  const inputChars = instructions.length + measured.chars + toolSchema.length;
+  // instruction and this turn occupy the composer. Tool schemas never reach it:
+  // the page attaches them through the connector pill instead.
+  const inputChars = instructions.length + measured.chars;
   return {
-    inputTokens: CHATGPT_WEB_PLATFORM_RESERVE_TOKENS + instructionsTokens + measured.tokens + toolSchemaTokens + imageTokens,
-    // Instructions and the tool catalogue are always compiled into the browser
-    // message. Conversation history is not: a retained conversation hands the
-    // new turn to the page that already owns the history, so counting it here
-    // would refuse turns the browser can carry.
-    fixedTokens: CHATGPT_WEB_PLATFORM_RESERVE_TOKENS + instructionsTokens + toolSchemaTokens + imageTokens,
+    inputTokens: CHATGPT_WEB_PLATFORM_RESERVE_TOKENS + instructionsTokens + measured.tokens + imageTokens,
+    // Instructions are always compiled into the browser message. Conversation
+    // history is not: a retained conversation hands the new turn to the page
+    // that already owns the history, so counting it here would refuse turns the
+    // browser can carry.
+    fixedTokens: CHATGPT_WEB_PLATFORM_RESERVE_TOKENS + instructionsTokens + imageTokens,
     instructionsTokens,
     conversationTokens: measured.tokens,
     toolSchemaTokens,
@@ -88,21 +133,27 @@ export function fitNativeInput(body, slug, { reject = true } = {}) {
   const context = nativeContextLimit(slug);
   const ceiling = Math.floor(context.limit * NATIVE_INPUT_BUDGET_RATIO);
   const charCeiling = Math.floor(context.composerChars * NATIVE_INPUT_BUDGET_RATIO);
-  const fits = estimate => estimate.fixedTokens <= ceiling && estimate.inputChars <= charCeiling;
-  let estimate = measureNativeInput(body);
-  let current = body;
+  // inputTokens is what actually lands in the composer: platform reserve, instructions,
+  // this turn's history and images. Checking fixedTokens alone ignored the history the
+  // native route embeds verbatim, so oversized turns reached the page and only failed
+  // there 5-7 s later.
+  const fits = estimate => estimate.inputTokens <= ceiling && estimate.inputChars <= charCeiling;
+  let current = trimLibraryInstructions(body);
+  const libraryTrimmed = current !== body;
+  let estimate = measureNativeInput(current);
   let level = 0;
   for (const candidate of COMPACTION_LEVELS) {
     if (fits(estimate)) break;
-    if (!Array.isArray(body.tools) || !body.tools.length) break;
-    current = withCompactedTools(body, candidate);
+    if (!Array.isArray(current.tools) || !current.tools.length) break;
+    current = withCompactedTools(current, candidate);
     estimate = measureNativeInput(current);
     level = candidate;
   }
   const result = {
     body: current,
     estimate: { ...estimate, contextLimit: context.limit, contextLimitKind: context.kind,
-      ceiling, composerCharLimit: context.composerChars, charCeiling, toolCompaction: level },
+      ceiling, composerCharLimit: context.composerChars, charCeiling, toolCompaction: level,
+      libraryInstructionsOmitted: libraryTrimmed },
   };
   if (fits(estimate) || !reject) return result;
   const overChars = estimate.inputChars > charCeiling;
@@ -129,6 +180,7 @@ export function fitNativeInput(body, slug, { reject = true } = {}) {
     contextLimit: context.limit,
     toolCompaction: level,
     toolCount: estimate.toolCount,
+    libraryInstructionsOmitted: libraryTrimmed,
     route: 'native',
   };
   throw error;

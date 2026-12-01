@@ -232,7 +232,7 @@ test('a large tool catalogue is compacted dynamically before dispatch and keeps 
   });
 });
 
-test('a 416-tool Codex catalogue plus a 56k system prompt still fits after deep compaction', async () => {
+test('a 416-tool Codex catalogue compacts hard enough to fit the measured browser ceiling', async () => {
   const system = 'Host rules line. '.repeat(3200);
   const properties = Object.fromEntries(Array.from({ length: 14 }, (_, index) => [
     `param_${index}_name`,
@@ -270,7 +270,11 @@ test('a 416-tool Codex catalogue plus a 56k system prompt still fits after deep 
   assert.ok(command.usageEstimate.inputTokens < command.usageEstimate.contextLimit);
   const sample = command.promptTools.find(tool => tool.name === 'host_tool_0');
   assert.deepEqual(sample.input_schema.required, required);
-  assert.deepEqual(Object.keys(sample.input_schema.properties), required);
+  // Past level 7 the prompt keeps only the argument names the model must still emit;
+  // the host validates the real types against the untouched schema below.
+  const names = [...new Set([...(sample.input_schema.required ?? []),
+    ...Object.keys(sample.input_schema.properties ?? {})])].sort();
+  assert.deepEqual(names, [...required].sort());
   assert.deepEqual(command.tools[0].input_schema.required, required);
   assert.equal(Object.keys(command.tools[0].input_schema.properties).length, 14);
 });

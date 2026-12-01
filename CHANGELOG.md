@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.5.16 — 2026-12-01
+
+Fork release. Stops the plugin from handing the browser turns it will refuse, and starts keeping
+the conversation locally.
+
+**The real browser boundary is ~45K tokens, not 90K.** Measured on the live non-Pro composer with
+three payload shapes: 45,149 `o200k_base` tokens passed and 45,422 failed, independent of character
+count (164,914 characters passed while 69,939 characters failed).
+
+- **The native preflight never looked at the history.** `fits()` compared only `fixedTokens`
+  (platform reserve + instructions) against the ceiling, so the whole embedded history was free:
+  a 240 KB composer text passed preflight and was refused by the page 5-7 s later. It now checks
+  `inputTokens`, which includes this turn's history.
+- **The reasoning ceiling was a Pro number.** `CHATGPT_WEB_REASONING_CONTEXT_LIMIT` is 45,000 and
+  the non-Pro `gpt-*-sol` catalog row publishes 45000 / 40000 (was 90000 / 80000), so Codex
+  compacts at 40K instead of walking into the 45K wall. Pro (111,193) and Instant (41,000) are
+  unchanged.
+- **Tool schemas are no longer charged to the composer.** They travel through the connector pill,
+  never in the composer text (the captured prompt had `input_schema` = 0), yet 41,339 tokens of
+  schema were counted against the browser budget.
+- **"消息过长" now fails fast.** The page's oversized-message alert was not classified, so a turn
+  the page refused in 5-7 s waited out the 2-minute timeout and reported `502 ChatGPT stopped
+  responding`. It now raises `400 context_length_exceeded` immediately.
+- **The Magpie Library block is dropped on the native route.** It is 36,805 of the 36,822 tokens
+  Magpie injects into `AGENTS.md` (`<!-- magpie:begin -->` … `<!-- magpie:end -->`). Excluding a
+  third-party injected block is what lets the first turn fit; it is not a summary of the user's
+  text and nothing else is trimmed. `libraryInstructionsOmitted` records when it happens.
+- **Every native turn is archived locally.** `src/native/transcript.mjs` appends one AES-256-GCM
+  line per request and response under `transcript-v1/<thread>.jsonl.enc`, keyed by
+  `transcript-v1/transcript.key`, never rewritten and never evicted. `scripts/export-history.mjs`
+  decrypts it back to JSONL.
+- **Incremental submission is available but off by default.** `src/native/delta.mjs` sends only the
+  items the retained page does not already hold, keyed on item ids and committed only after the
+  page reports a completed turn (a failed or retried turn re-sends the same tail). Enable with
+  `MAGPIE_NATIVE_DELTA=1`. It is opt-in because it assumes the daemon still owns the same page; a
+  divergent history falls back to a full send.
+- Native install verification now checks only the pinned files, so a leftover scratch file no
+  longer wedges every startup.
+
 ## 0.5.15 — 2026-11-30
 
 Fork release. Restores the plugin after 0.5.14 shipped a UTF-8 byte order mark.

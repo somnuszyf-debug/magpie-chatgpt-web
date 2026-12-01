@@ -9,8 +9,13 @@ import { estimateTextTokens } from './tokenizer.mjs';
 // These ceilings include the hidden product reserve below. They follow the measured browser
 // boundaries used by the reference adapter, with unknown/automatic modes kept on the smallest
 // documented boundary so a preflight cannot turn an optimistic estimate into a doomed submission.
+//
+// Measured 2026-11-30 against the live non-Pro composer with mixed-density payloads:
+// 45,149 o200k tokens passed and 45,422 failed, independent of character count
+// (164,914 characters passed while 69,939 characters failed). The old 90,000 ceiling was
+// copied from a Pro account, so doomed turns reached the page and only failed 5-7 s later.
 export const CHATGPT_WEB_INSTANT_CONTEXT_LIMIT = 41_000;
-export const CHATGPT_WEB_REASONING_CONTEXT_LIMIT = 90_000;
+export const CHATGPT_WEB_REASONING_CONTEXT_LIMIT = 45_000;
 export const CHATGPT_WEB_PRO_CONTEXT_LIMIT = 111_001;
 export const CHATGPT_WEB_PLATFORM_RESERVE_TOKENS = 8_192;
 export const CHATGPT_WEB_IMAGE_RESERVE_TOKENS = 4_096;

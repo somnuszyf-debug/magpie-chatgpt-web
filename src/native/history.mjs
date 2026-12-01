@@ -33,7 +33,7 @@ const tools = [
     parameters: { type: 'object', properties: {}, additionalProperties: false } },
 ].map(tool => Object.freeze({ ...tool, namespace }));
 
-export function historyRecords(input) {
+export function historyRecords(input, { includeContext = false } = {}) {
   if (typeof input === 'string') return [{ type: 'message', role: 'user', text: input }];
   if (!Array.isArray(input)) return [];
   const records = [];
@@ -43,7 +43,8 @@ export function historyRecords(input) {
     const type = item.type ?? ('role' in item ? 'message' : undefined);
     if (type === 'message' && ['user', 'assistant'].includes(item.role)) {
       const kinds = item.internal_chat_message_metadata_passthrough?.content_item_kinds;
-      if (Array.isArray(kinds) && kinds.some(kind => typeof kind === 'string' && /^(environments\.|skills\.)/.test(kind))) continue;
+      if (!includeContext && Array.isArray(kinds)
+        && kinds.some(kind => typeof kind === 'string' && /^(environments\.|skills\.)/.test(kind))) continue;
       const content = typeof item.content === 'string' ? [item.content] : Array.isArray(item.content)
         ? item.content.filter(part => ['input_text', 'output_text', 'text'].includes(part?.type) && typeof part.text === 'string').map(part => part.text) : [];
       for (const text of content) records.push({ type: 'message', role: item.role, text });

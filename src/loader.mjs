@@ -12,6 +12,9 @@ import { nativeTurnHeaders } from './native/compaction.mjs';
 import { adaptResponsesStream } from './native/stream.mjs';
 import { preserveNativeVerification } from './native/response-errors.mjs';
 import { fitNativeInput } from './native/budget.mjs';
+import { createTurnRecorder } from './native/transcript.mjs';
+import { createNativeDelta } from './native/delta.mjs';
+import { historyRecords } from './native/history.mjs';
 import {
   assertPreparedInputFits,
   estimatePreparedInput,
@@ -92,18 +95,37 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
                   return await runtime.compaction(payload, forwardedHeaders, signal, path);
                 }
                 if (!compact && hasProof && runtime && await runtime.health(signal)) {
+                  const home = native.home?.(current) ?? null;
+                  const log = (event, error) => {
+                    try {
+                      const pending = input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'warn',
+                        message: event + ' ' + (error?.message ?? '') } });
+                      if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+                    } catch { /* logging must never fail a turn */ }
+                  };
+                  // Opt-in: only the items the page does not already hold.
+                  const delta = await createNativeDelta({ home, body: payload, log });
+                  if (delta.applied) {
+                    try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'info',
+                      message: 'nativeDelta ' + JSON.stringify({ saved: delta.saved, sent: delta.sent }) } }); } catch {}
+                  }
                   // Native submissions are verbatim; apply the same tool-schema
                   // compaction the text path uses before the browser sees them.
-                  const fitted = fitNativeInput(payload, target.model.slice('chatgpt-web/'.length));
+                  const fitted = fitNativeInput(delta.body, target.model.slice('chatgpt-web/'.length));
                   if (fitted.estimate.toolCompaction) {
                     try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'info',
                       message: 'nativeToolCompaction ' + JSON.stringify(fitted.estimate) } }); } catch {}
                   }
+                  // Lossless local copy of every turn; failures never break the turn.
+                  const recorder = createTurnRecorder({ home, body: fitted.body, historyRecords, log });
+                  recorder?.recordRequest();
                   preflight = false;
                   nativeStage = 'response';
                   // Once submitted, never replay through text: tools may have run.
-                  return adaptResponsesStream(await preserveNativeVerification(
-                    await runtime.responses(fitted.body, forwardedHeaders, signal), signal), request);
+                  let upstreamResponse = await runtime.responses(fitted.body, forwardedHeaders, signal);
+                  upstreamResponse = delta.tap(upstreamResponse);
+                  if (recorder) upstreamResponse = recorder.tapResponse(upstreamResponse);
+                  return adaptResponsesStream(await preserveNativeVerification(upstreamResponse, signal), request);
                 }
                 if (!compact && hasProof && runtime && !nativeOutage) {
                   // The daemon exists but is not accepting turns (restart,

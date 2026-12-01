@@ -118,33 +118,44 @@ const terminalErrorDetector = 'async function wf(e){if(await e.getByTestId("rege
 // Inspect only the bound response's visible service alert. User text and
 // generated Markdown containing error words or retry buttons are not failures.
 export async function nativeTerminalErrorAlert(scope, AdapterError) {
-  const failed = await scope.evaluateAll(containers => {
-    if (containers.length !== 1) return false;
+  const verdicts = await scope.evaluateAll(containers => {
+    if (containers.length !== 1) return null;
     const container = containers[0];
     const users = container.querySelectorAll('[data-user-message-bubble]');
-    if (container.hasAttribute('data-turn-key') && users.length !== 1) return false;
-    return [...container.querySelectorAll('[role="alert"]')].some(alert => {
-      if (alert.closest('[data-turn-key], [data-turn-id]') !== container) return false;
-      if (users.length === 1 && !(users[0].compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+    if (container.hasAttribute('data-turn-key') && users.length !== 1) return null;
+    for (const alert of container.querySelectorAll('[role="alert"]')) {
+      if (alert.closest('[data-turn-key], [data-turn-id]') !== container) continue;
+      if (users.length === 1 && !(users[0].compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
       const excluded = '.markdown, [data-markdown-text-style], [data-user-message-bubble], [data-message-author-role="user"], [data-conversation-role="user"], [data-turn="user"], [contenteditable]:not([contenteditable="false"])';
-      if (alert.closest(excluded)) return false;
+      if (alert.closest(excluded)) continue;
+      let hidden = false;
       for (let node = alert; node; node = node.parentElement) {
-        if (node.matches('[hidden], [inert], [aria-hidden="true"]')) return false;
+        if (node.matches('[hidden], [inert], [aria-hidden="true"]')) { hidden = true; break; }
       }
-      if (!alert.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+      if (hidden) continue;
+      if (!alert.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
       const rect = alert.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return false;
+      if (rect.width <= 0 || rect.height <= 0) continue;
       const text = alert.innerText.replace(/\s+/g, '');
-      if (/^(?:消息流中的错误|出了点问题。请重试)(?:重试)?$/.test(text)) return true;
-      if (/^(?:Errorinmessagestream|Somethingwentwrong\.?Please(?:tryagain|retry)\.?)(?:Retry|Tryagain)?$/i.test(text)) return true;
-      if (/^Somethingwentwrong\.Ifthisissuepersistspleasecontactusthroughourhelpcenterathelp\.openai\.com\.?(?:Retry|Tryagain)?$/i.test(text)) return true;
+      // The page refuses an oversized turn in 5-7 s. Classify it as a request
+      // error so the host fails fast instead of waiting for the turn timeout.
+      if (/^(?:你提交的消息过长|消息过长)/.test(text)) return 'tooLong';
+      if (/^(?:Thismessageistoolong|Yourmessageistoolong|Themessageistoolong)/i.test(text)) return 'tooLong';
+      if (/^(?:消息流中的错误|出了点问题。请重试)(?:重试)?$/.test(text)) return 'terminal';
+      if (/^(?:Errorinmessagestream|Somethingwentwrong\.?Please(?:tryagain|retry)\.?)(?:Retry|Tryagain)?$/i.test(text)) return 'terminal';
+      if (/^Somethingwentwrong\.Ifthisissuepersistspleasecontactusthroughourhelpcenterathelp\.openai\.com\.?(?:Retry|Tryagain)?$/i.test(text)) return 'terminal';
       // Preserve the site's dedicated terminal retry control only inside this
       // trusted service-alert boundary, never from generated response content.
-      return [...alert.querySelectorAll('[data-testid="regenerate-thread-error-button"]')]
-        .some(button => !button.closest(excluded) && button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
-    });
+      if ([...alert.querySelectorAll('[data-testid="regenerate-thread-error-button"]')]
+        .some(button => !button.closest(excluded) && button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))) return 'terminal';
+    }
+    return null;
   });
-  if (failed) throw new AdapterError('ChatGPT displayed a terminal error for this response. Retry the turn.', {
+  const verdict = Array.isArray(verdicts) ? verdicts.find(Boolean) : null;
+  if (verdict === 'tooLong') throw new AdapterError('ChatGPT rejected this turn as too long before it started. Reduce the prompt, compact the conversation, or remove tool schemas, then retry.', {
+    status: 400, errorType: 'invalid_request_error', code: 'context_length_exceeded', retryable: false,
+  });
+  if (verdict) throw new AdapterError('ChatGPT displayed a terminal error for this response. Retry the turn.', {
     status: 502, errorType: 'server_error', code: 'upstream_server_error', retryable: true,
   });
 }
@@ -401,7 +412,13 @@ async function verify(directory, release) {
   const manifest = JSON.parse(await readFile(join(directory, 'install.json'), 'utf8'));
   if (manifest.archiveSha256 !== release.sha256) throw new Error('Native install pin mismatch; refusing to overwrite');
   const actual = await inventory(join(directory, 'payload'));
-  if (JSON.stringify(Object.entries(actual).sort()) !== JSON.stringify(Object.entries(manifest.files).sort())) throw new Error('Native install checksum mismatch; refusing to overwrite');
+  // Only a changed or missing pinned file is tampering. Unpinned leftovers (a
+  // crashed write, a user script dropped in the bundle) must not wedge every
+  // later startup: the payload is executed by exact path, never by directory
+  // enumeration, so an extra file is inert.
+  for (const [name, digest] of Object.entries(manifest.files)) {
+    if (actual[name] !== digest) throw new Error('Native install checksum mismatch; refusing to overwrite');
+  }
   for (const name of release.required ?? []) if (!actual[name]) throw new Error('Native runtime file missing');
   for (const [name, digest] of Object.entries(release.files ?? {})) if (actual[name] !== digest) throw new Error('Native dependency checksum mismatch');
   return join(directory, 'payload');

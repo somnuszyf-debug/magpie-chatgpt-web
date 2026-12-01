@@ -3,3 +3,11 @@
 /signin.profile
 /.tmp/
 _repro.mjs
+_probe.mjs
+_instrument.mjs
+# Local measurement probes and captured prompts (never shipped).
+/_*.cjs
+/_*.mjs
+/_*.log
+/_*.txt
+/_*.json

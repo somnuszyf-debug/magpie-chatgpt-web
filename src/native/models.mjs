@@ -38,7 +38,10 @@ export function nativeCatalog(capabilities = {}) {
   if (!solAvailable) return [row('gpt-5.6-luna', 1050000, 1050000, ['low', 'medium'])];
   return ['gpt-6', 'gpt-5.6'].flatMap(family => [
     row(`${family}-sol-instant`, proAvailable ? 111193 : 41000, proAvailable ? 95000 : 32000, ['low']),
-    row(`${family}-sol`, proAvailable ? 111193 : 90000, proAvailable ? 95000 : 80000, ['medium', 'high', ...(extraHighAvailable ? ['xhigh'] : [])]),
+    // Non-Pro accounts measurably reject the browser composer above ~45.1K tokens, so publish
+    // that boundary instead of the Pro allocation. Codex then compacts near 40K, before the
+    // page can refuse a whole turn 5-7 s after submission.
+    row(`${family}-sol`, proAvailable ? 111193 : 45000, proAvailable ? 95000 : 40000, ['medium', 'high', ...(extraHighAvailable ? ['xhigh'] : [])]),
     ...(proAvailable ? [row(`${family}-pro`, nativeProWindowPolicy().totalWindow, nativeProWindowPolicy().autoCompact, ['max'])] : []),
   ]);
 }

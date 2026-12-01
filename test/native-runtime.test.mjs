@@ -56,6 +56,22 @@ test('mismatching existing install is preserved without a download', async t => 
   assert.deepEqual(options.counts(), [2, 2]);
 });
 
+test('an unpinned leftover file does not wedge a verified install', async t => {
+  const options = await fixture(t);
+  const installed = await ensureRuntime(options);
+  await writeFile(join(dirname(installed.runtimeCommand[1]), '_scratch.mjs'), 'leftover');
+  const again = await ensureRuntime(options);
+  assert.deepEqual(again, installed);
+  assert.deepEqual(options.counts(), [2, 2]);
+});
+
+test('a deleted pinned file still fails verification', async t => {
+  const options = await fixture(t);
+  const installed = await ensureRuntime(options);
+  await rm(join(dirname(installed.runtimeCommand[1]), 'cli.js'));
+  await assert.rejects(ensureRuntime(options), /checksum mismatch/);
+});
+
 test('partial existing installation is never overwritten', async t => {
   const options = await fixture(t);
   await mkdir(join(options.root, options.releases[0].name));

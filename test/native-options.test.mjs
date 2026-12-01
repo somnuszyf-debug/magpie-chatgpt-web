@@ -39,7 +39,7 @@ test('Bigger Context preserves default 400K Pro and guarded Sol while retaining 
       'gpt-6-sol-instant': proAvailable ? [111193, 95000] : [41000, 32000],
       'gpt-6-sol': proAvailable ? [111193, 95000] : [120000, 110000],
       'gpt-5.6-sol-instant': proAvailable ? [333579, 285000] : [123000, 96000],
-      'gpt-5.6-sol': proAvailable ? [111193, 95000] : [270000, 240000],
+      'gpt-5.6-sol': proAvailable ? [111193, 95000] : [135000, 120000],
       ...(proAvailable ? { 'gpt-6-pro': [400000, 230400], 'gpt-5.6-pro': [400000, 230400] } : {}),
     };
     assert.equal(rows.length, Object.keys(expected).length);
@@ -249,7 +249,7 @@ test('Pro selectors keep default 400K budgets and names across Bigger Context to
         assert.equal(on[key], undefined);
       }
     }
-    assert.equal(on['native/counts/gpt-5.6-sol'].limit.context, proAvailable ? 105556 : 266667);
+    assert.equal(on['native/counts/gpt-5.6-sol'].limit.context, proAvailable ? 105556 : 133334);
     const duplicate = { ...source, 'gpt-6-sol': { name: 'Existing Sol' } };
     const merged = describeNativeCatalogue(duplicate, 'counts', { ...caps, experimentalBiggerContext: true });
     assert.equal(merged['native/counts/gpt-6-sol'].name, 'Existing Sol (Native tools)');

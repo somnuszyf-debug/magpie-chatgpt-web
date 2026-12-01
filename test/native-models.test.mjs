@@ -87,7 +87,7 @@ test('reference standard windows and efforts are gated independently by explicit
     for (const family of ['gpt-6', 'gpt-5.6']) {
       const row = suffix => rows.find(model => model.slug === `chatgpt-web/${family}-${suffix}`);
       assert.equal(row('sol-instant').context_window, proAvailable ? 111193 : 41000);
-      assert.equal(row('sol').context_window, proAvailable ? 111193 : 90000);
+      assert.equal(row('sol').context_window, proAvailable ? 111193 : 45000);
       assert.deepEqual(row('sol').supported_reasoning_levels.map(level => level.effort), ['medium', 'high', ...(extraHighAvailable ? ['xhigh'] : [])]);
       if (proAvailable) {
         assert.equal(row('pro').context_window, 400000);
@@ -187,7 +187,7 @@ test('catalog loads capabilities from each saved native account without starting
     ['plus', { solAvailable: true }, ['low', 'medium', 'high'], 35556],
     ['pro', { solAvailable: true, proAvailable: true }, ['low', 'medium', 'high', 'max'], 105556],
     ['xhigh', { solAvailable: true, extraHighAvailable: true }, ['low', 'medium', 'high', 'xhigh'], 35556],
-    ['legacy', undefined, undefined, 90000],
+    ['legacy', undefined, undefined, 45000],
   ];
   for (const [savedProfile, capabilities, efforts, context] of cases) {
     const home = join(root, 'accounts', savedProfile);
@@ -205,7 +205,7 @@ test('catalog loads capabilities from each saved native account without starting
 
 test('published native windows make Codex compact at the reference auto-compact limits', () => {
   const cases = [
-    [{ solAvailable: true }, { 'gpt-6-sol-instant': 32000, 'gpt-6-sol': 80000 }],
+    [{ solAvailable: true }, { 'gpt-6-sol-instant': 32000, 'gpt-6-sol': 40000 }],
     [{ solAvailable: true, proAvailable: true }, { 'gpt-6-sol-instant': 95000, 'gpt-6-sol': 95000, 'gpt-6-pro': 230400 }],
   ];
   for (const [capabilities, expected] of cases) {

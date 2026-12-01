@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fitNativeInput, measureNativeInput, nativeContextLimit } from '../src/native/budget.mjs';
+import { CHATGPT_WEB_REASONING_CONTEXT_LIMIT } from '../src/usage/context.mjs';
+
+const message = text => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+const tool = index => ({
+  type: 'function',
+  name: `codex_tool_${index}`,
+  description: 'Does a documented thing with options and caveats. '.repeat(4),
+  parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+});
+
+test('reasoning browsers use the measured 45K boundary, not the Pro allocation', () => {
+  assert.equal(nativeContextLimit('gpt-6-sol').limit, CHATGPT_WEB_REASONING_CONTEXT_LIMIT);
+  assert.equal(CHATGPT_WEB_REASONING_CONTEXT_LIMIT, 45_000);
+  assert.equal(nativeContextLimit('gpt-6-pro').limit, 111_001);
+  assert.equal(nativeContextLimit('gpt-6-sol-instant').limit, 41_000);
+});
+
+test('the tool catalogue is diagnostic; it is not charged to the composer', () => {
+  const body = { instructions: 'You are Codex.', input: [message('hi')], tools: Array.from({ length: 416 }, (_, index) => tool(index)) };
+  const estimate = measureNativeInput(body);
+  assert.equal(estimate.toolCount, 416);
+  assert.ok(estimate.toolSchemaTokens > 20_000);
+  assert.ok(estimate.inputTokens < 10_000, 'schemas must not inflate the composer estimate');
+  assert.ok(estimate.inputChars < 1_000);
+  assert.doesNotThrow(() => fitNativeInput(body, 'gpt-6-sol'));
+});
+
+test('an oversized history is rejected before the browser sees it', () => {
+  const body = { instructions: '', input: [message('the quick brown fox '.repeat(20_000))], tools: [] };
+  assert.throws(() => fitNativeInput(body, 'gpt-6-sol'), error => {
+    assert.equal(error.code, 'contextLength');
+    assert.equal(error.toJSON().values.unit, 'tokens');
+    assert.equal(error.toJSON().values.limit, String(CHATGPT_WEB_REASONING_CONTEXT_LIMIT));
+    assert.equal(error.usage.route, 'native');
+    return true;
+  });
+});
+
+test('the Magpie Library block is excluded without touching the user instructions', () => {
+  const instructions = 'keep me\n<!-- magpie:begin -->\n' + 'x'.repeat(400_000) + '\n<!-- magpie:end -->\nend';
+  const result = fitNativeInput({ instructions, input: [message('hi')], tools: [] }, 'gpt-6-sol');
+  assert.equal(result.estimate.libraryInstructionsOmitted, true);
+  assert.ok(result.body.instructions.startsWith('keep me'));
+  assert.ok(result.body.instructions.endsWith('end'));
+  assert.ok(result.body.instructions.length < 500);
+  // A body without the marker is passed through by identity.
+  const plain = { instructions: 'plain', input: [message('hi')], tools: [] };
+  assert.equal(fitNativeInput(plain, 'gpt-6-sol').body, plain);
+});

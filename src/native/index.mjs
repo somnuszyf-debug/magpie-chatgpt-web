@@ -229,6 +229,11 @@ export function nativeClient({ bridge, profileRoot, root = nativeRoot(), fetch =
         ...(peers ? { continuityPeers: peers } : {}) }, signal);
     },
     status: auth => readSetupStatus(auth, { root }),
+    // Account home for local native side-cars (transcript archive, delta state).
+    // Returns null instead of throwing so a malformed account just skips them.
+    home(auth) {
+      try { return identity(auth, root).home; } catch { return null; }
+    },
     async runtime(auth, signal) {
       signal?.throwIfAborted();
       const physical = browserProfileOf(auth);

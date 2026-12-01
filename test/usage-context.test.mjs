@@ -17,6 +17,7 @@ import {
   resolveChatGptWebContextLimit,
 } from '../src/usage/context.mjs';
 import { approximateTextTokens, tokenizerInfo } from '../src/usage/tokenizer.mjs';
+import { measureNativeInput } from '../src/native/budget.mjs';
 
 const image = detail => ({
   type: 'image',
@@ -158,11 +159,12 @@ test('over-context is rejected as a typed, actionable error before browser dispa
 });
 
 test('a prompt that passes the token ceiling but overflows the composer is rejected', () => {
-  // o200k_base packs this text well under 90K tokens, so only the character
-  // ceiling can catch it — exactly the case a 1.6 MB tool catalogue hits.
+  // o200k_base packs repeated ASCII at roughly eight characters per token, so this
+  // padding stays under the Instant token ceiling and only the character ceiling can
+  // catch it — the case a long pasted blob hits.
   const prepared = prepare({
-    model: 'gpt-6',
-    messages: [{ role: 'user', content: 'a'.repeat(CHATGPT_WEB_REASONING_COMPOSER_CHARS + 1_000) }],
+    model: 'gpt-6-instant',
+    messages: [{ role: 'user', content: 'a'.repeat(CHATGPT_WEB_INSTANT_COMPOSER_CHARS + 1_000) }],
     stream: false,
   });
   const estimate = estimatePreparedInput(prepared);
@@ -170,12 +172,12 @@ test('a prompt that passes the token ceiling but overflows the composer is rejec
   assert.throws(() => assertPreparedInputFits(prepared, estimate), error => {
     assert.equal(error.code, 'contextLength');
     assert.equal(error.toJSON().values.unit, 'characters');
-    assert.equal(error.toJSON().values.limit, String(CHATGPT_WEB_REASONING_COMPOSER_CHARS));
+    assert.equal(error.toJSON().values.limit, String(CHATGPT_WEB_INSTANT_COMPOSER_CHARS));
     return true;
   });
 });
 
-test('a large tool catalogue that fits the browser is not refused', () => {
+test('the native budget keeps tool schemas out of the composer ceiling', () => {
   const tool = index => ({
     name: `codex_tool_${index}_${'n'.repeat(8)}`,
     description: 'Performs a specific repository operation with several documented options and caveats. '.repeat(4),
@@ -201,7 +203,21 @@ test('a large tool catalogue that fits the browser is not refused', () => {
     tools: Array.from({ length: 416 }, (_, index) => tool(index)),
     stream: false,
   });
-  const estimate = estimatePreparedInput(prepared);
-  assert.ok(estimate.inputTokens < CHATGPT_WEB_REASONING_CONTEXT_LIMIT);
-  assert.doesNotThrow(() => assertPreparedInputFits(prepared, estimate));
+  // The text route compiles tools into the prompt, so its estimate still counts them.
+  const textEstimate = estimatePreparedInput(prepared);
+  assert.ok(textEstimate.toolSchemaTokens > 30_000);
+  // The native route sends tools through the connector pill; only instructions and
+  // this turn's history reach the composer.
+  const native = measureNativeInput({
+    model: 'gpt-6',
+    instructions: 'You are Codex. '.repeat(2_000),
+    input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }],
+    tools: prepared.tools,
+    stream: false,
+  });
+  assert.equal(native.toolCount, 416);
+  assert.ok(native.toolSchemaTokens > 30_000);
+  assert.ok(native.inputTokens < CHATGPT_WEB_REASONING_CONTEXT_LIMIT,
+    'tool schemas must not be charged against the browser composer');
+  assert.ok(native.inputChars < CHATGPT_WEB_REASONING_COMPOSER_CHARS);
 });
