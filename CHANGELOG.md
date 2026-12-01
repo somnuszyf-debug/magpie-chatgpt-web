@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.20 — 2026-12-01
+
+No runtime change. Re-pins the installed copy after the changelog-only commits, so the plugin's
+`.bun-tag` matches `main` again.
+
 ## 0.5.19 — 2026-12-01
 
 - **Delta now resets when the daemon restarts.** The retained page is owned by the daemon, and a
