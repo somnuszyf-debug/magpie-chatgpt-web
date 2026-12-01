@@ -17,6 +17,7 @@ import { patchNativeModelControls, nativeDisabledProRow, nativeBoundProTooltip, 
 import { patchNativeAccountContinuity } from './account-continuity.mjs';
 import { patchNativeCompactionErrors } from './compaction-errors.mjs';
 import { patchNativeConversationAffinity } from './conversation-affinity.mjs';
+import { patchNativeContextTool } from './context-tool.mjs';
 
 export const nativeRoot = () => resolve(homedir(), '.config/magpie/chatgpt-web-native');
 export const RELEASES = Object.freeze([
@@ -358,6 +359,7 @@ Bun.plugin({ name: 'magpie-shared-compaction-6.1.18', setup(build) {
     contents = (${patchNativeAccountContinuity.toString()})(contents);
     contents = (${patchNativeCompactionErrors.toString()})(contents);
     contents = (${patchNativeConversationAffinity.toString()})(contents);
+    contents = (${patchNativeContextTool.toString()})(contents);
     return { contents, loader: 'js' };
   });
 } });

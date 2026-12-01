@@ -28,15 +28,31 @@ test('the tool catalogue is diagnostic; it is not charged to the composer', () =
   assert.doesNotThrow(() => fitNativeInput(body, 'gpt-6-sol'));
 });
 
-test('an oversized history is rejected before the browser sees it', () => {
+test('an oversized history is rejected against the model window on the context-tool route', () => {
   const body = { instructions: '', input: [message('the quick brown fox '.repeat(20_000))], tools: [] };
   assert.throws(() => fitNativeInput(body, 'gpt-6-sol'), error => {
     assert.equal(error.code, 'contextLength');
     assert.equal(error.toJSON().values.unit, 'tokens');
-    assert.equal(error.toJSON().values.limit, String(CHATGPT_WEB_REASONING_CONTEXT_LIMIT));
+    assert.equal(error.toJSON().values.limit, '90000');
     assert.equal(error.usage.route, 'native');
+    assert.equal(error.usage.contextTool, true);
     return true;
   });
+});
+
+test('the composer ceiling applies again when the context tool is disabled', () => {
+  const previous = process.env.MAGPIE_CONTEXT_TOOL;
+  process.env.MAGPIE_CONTEXT_TOOL = '0';
+  try {
+    const body = { instructions: '', input: [message('the quick brown fox '.repeat(20_000))], tools: [] };
+    assert.throws(() => fitNativeInput(body, 'gpt-6-sol'), error => {
+      assert.equal(error.toJSON().values.limit, String(CHATGPT_WEB_REASONING_CONTEXT_LIMIT));
+      return true;
+    });
+  } finally {
+    if (previous === undefined) delete process.env.MAGPIE_CONTEXT_TOOL;
+    else process.env.MAGPIE_CONTEXT_TOOL = previous;
+  }
 });
 
 test('the Magpie Library block is excluded without touching the user instructions', () => {

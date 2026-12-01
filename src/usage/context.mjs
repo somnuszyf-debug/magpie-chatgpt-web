@@ -27,6 +27,13 @@ export const CHATGPT_WEB_INSTANT_COMPOSER_CHARS = 211_256;
 export const CHATGPT_WEB_REASONING_COMPOSER_CHARS = 500_000;
 export const CHATGPT_WEB_PRO_COMPOSER_CHARS = 500_000;
 export const CHATGPT_WEB_PRO_MAX_COMPOSER_CHARS = 1_635_000;
+// The composer ceiling above is a transport limit. When the native route carries
+// the prompt as a tool result (MAGPIE_CONTEXT_TOOL), that limit no longer applies
+// and only the model window binds. These are the same windows the runtime budget
+// table used before the composer boundary was measured on the live account.
+export const CHATGPT_WEB_INSTANT_MODEL_LIMIT = 41_000;
+export const CHATGPT_WEB_REASONING_MODEL_LIMIT = 90_000;
+export const CHATGPT_WEB_PRO_MODEL_LIMIT = 111_001;
 
 // Re-exported so callers keep one import site for token accounting.
 export { estimateTextTokens };

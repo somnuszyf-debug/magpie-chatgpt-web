@@ -185,7 +185,10 @@ test('real pinned compiler preserves fidelity guidance in inline and multipart c
   await writeFile(join(home, 'fixture.mjs'), `await (${compilerFixture.toString()})();`);
   const result = await promisify(execFile)(join(dirname(dirname(entry)), 'runtime/bun.exe'),
     ['--preload', join(home, 'preload.mjs'), join(home, 'fixture.mjs'), entry], {
-      env: { ...process.env, CODEX_CHATGPT_WEB_HOME: home, MAGPIE_NATIVE_CHECKPOINT_HOME: '', MAGPIE_NATIVE_BROWSER_CDP: '' },
+      // This fixture asserts the inline transport contract; the context-tool
+      // transport is covered by native-context-tool.test.mjs.
+      env: { ...process.env, CODEX_CHATGPT_WEB_HOME: home, MAGPIE_NATIVE_CHECKPOINT_HOME: '',
+        MAGPIE_NATIVE_BROWSER_CDP: '', MAGPIE_CONTEXT_TOOL: '0' },
       windowsHide: true, timeout: 45000, maxBuffer: 1 << 20,
     });
   assert.match(result.stdout, /Fidelity compiler cases: 24 passed/);

@@ -59,7 +59,8 @@ test('actual production preload: default Pro auto transport, canonical/worker bu
     fileURLToPath(new URL('./fixtures/native-pro-window-fixture.mjs', import.meta.url)), entry, root], {
     windowsHide: true, timeout: 210000, maxBuffer: 1 << 20, cwd: root,
     env: { ...inherited, CODEX_HOME: root, CODEX_CHATGPT_WEB_HOME: root, CODEX_CHATGPT_WEB_TRUSTED_CODEX_HOMES: '[]',
-      MAGPIE_NATIVE_CHECKPOINT_HOME: '', MAGPIE_NATIVE_BROWSER_CDP: '', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' },
+      MAGPIE_NATIVE_CHECKPOINT_HOME: '', MAGPIE_NATIVE_BROWSER_CDP: '', BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
+      MAGPIE_CONTEXT_TOOL: '0' },
   });
   assert.equal(result.stderr, '');
   const report = JSON.parse(result.stdout);

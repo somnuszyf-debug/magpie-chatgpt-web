@@ -193,7 +193,9 @@ test('real pinned compiler emits the current exact capability only in ordinary f
   await writeFile(preload, source);
   await writeFile(fixture, `await (${compilerFixture.toString()})();`);
   const result = await promisify(execFile)(join(dirname(dirname(entry)), 'runtime/bun.exe'), ['--preload', preload, fixture, entry], {
-    env: { ...process.env, CODEX_CHATGPT_WEB_HOME: home, MAGPIE_NATIVE_CHECKPOINT_HOME: '', MAGPIE_NATIVE_BROWSER_CDP: '' },
+    // Inline transport contract asserted here; context-tool transport has its own test.
+    env: { ...process.env, CODEX_CHATGPT_WEB_HOME: home, MAGPIE_NATIVE_CHECKPOINT_HOME: '',
+      MAGPIE_NATIVE_BROWSER_CDP: '', MAGPIE_CONTEXT_TOOL: '0' },
     windowsHide: true, timeout: 45000, maxBuffer: 1 << 20,
   });
   assert.match(result.stdout, /Token-copy compiler checks: 14 passed/);

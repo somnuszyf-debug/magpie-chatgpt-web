@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.25 — 2026-12-01
+
+- **The task context travels as a tool result, not as composer text.** The native
+  turn used to append a 5,099-character transport contract plus the full
+  `{version,system,messages}` JSON to every browser message, which capped a turn
+  at the composer boundary (~45K tokens) and put the bridge into the visible
+  conversation. The composer now carries one short instruction: call
+  `codex_tool_call` with the reserved `codex.control.context_read` operation,
+  then read the context in 200 KB chunks (`next_offset` until `null`). The
+  payload stays in the `serve` process that prepared it and is served through
+  the existing broker pipe under the same turn token.
+- **The preflight budget follows the transport.** With the context tool enabled
+  the composer cap no longer applies; turns are limited by the model window
+  (90K reasoning / 111K Pro, 95% margin) instead of 45K. Set
+  `MAGPIE_CONTEXT_TOOL=0` to restore the inline contract and the 45K ceiling.
+
 ## 0.5.24 — 2026-12-01
 
 - **The inspector resolves the key that owns a page.** A thread can be registered

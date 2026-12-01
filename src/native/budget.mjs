@@ -9,10 +9,14 @@
 // so they are diagnostics here, not budget.
 import { BackendError } from '../../backend/guard.mjs';
 import { compactResponsesTools } from '../tool-emulation.mjs';
+import { nativeContextToolEnabled } from './context-tool.mjs';
 import {
   CHATGPT_WEB_INSTANT_CONTEXT_LIMIT,
+  CHATGPT_WEB_INSTANT_MODEL_LIMIT,
   CHATGPT_WEB_PRO_CONTEXT_LIMIT,
+  CHATGPT_WEB_PRO_MODEL_LIMIT,
   CHATGPT_WEB_REASONING_CONTEXT_LIMIT,
+  CHATGPT_WEB_REASONING_MODEL_LIMIT,
   CHATGPT_WEB_PLATFORM_RESERVE_TOKENS,
   CHATGPT_WEB_IMAGE_RESERVE_TOKENS,
   CHATGPT_WEB_INSTANT_COMPOSER_CHARS,
@@ -67,9 +71,9 @@ export function trimLibraryInstructions(body) {
 
 export function nativeContextLimit(slug) {
   const value = typeof slug === 'string' ? slug : '';
-  if (value.endsWith('-pro')) return { limit: CHATGPT_WEB_PRO_CONTEXT_LIMIT, kind: 'conservative ChatGPT Web Pro browser', composerChars: CHATGPT_WEB_REASONING_COMPOSER_CHARS };
-  if (value.endsWith('-instant')) return { limit: CHATGPT_WEB_INSTANT_CONTEXT_LIMIT, kind: 'conservative ChatGPT Web Instant browser', composerChars: CHATGPT_WEB_INSTANT_COMPOSER_CHARS };
-  return { limit: CHATGPT_WEB_REASONING_CONTEXT_LIMIT, kind: 'conservative ChatGPT Web reasoning browser', composerChars: CHATGPT_WEB_REASONING_COMPOSER_CHARS };
+  if (value.endsWith('-pro')) return { limit: CHATGPT_WEB_PRO_CONTEXT_LIMIT, modelLimit: CHATGPT_WEB_PRO_MODEL_LIMIT, kind: 'conservative ChatGPT Web Pro browser', composerChars: CHATGPT_WEB_REASONING_COMPOSER_CHARS };
+  if (value.endsWith('-instant')) return { limit: CHATGPT_WEB_INSTANT_CONTEXT_LIMIT, modelLimit: CHATGPT_WEB_INSTANT_MODEL_LIMIT, kind: 'conservative ChatGPT Web Instant browser', composerChars: CHATGPT_WEB_INSTANT_COMPOSER_CHARS };
+  return { limit: CHATGPT_WEB_REASONING_CONTEXT_LIMIT, modelLimit: CHATGPT_WEB_REASONING_MODEL_LIMIT, kind: 'conservative ChatGPT Web reasoning browser', composerChars: CHATGPT_WEB_REASONING_COMPOSER_CHARS };
 }
 
 // Inline images dominate any text estimate, so substitute a marker and charge the
@@ -131,13 +135,22 @@ function withCompactedTools(body, level) {
 // validates each returned argument against the complete original schema.
 export function fitNativeInput(body, slug, { reject = true } = {}) {
   const context = nativeContextLimit(slug);
-  const ceiling = Math.floor(context.limit * NATIVE_INPUT_BUDGET_RATIO);
-  const charCeiling = Math.floor(context.composerChars * NATIVE_INPUT_BUDGET_RATIO);
+  // With the context tool the composer only carries one short instruction: the
+  // system prompt and history travel as tool output. The binding limit is then
+  // the model window instead of the ~45K composer ceiling.
+  const contextTool = nativeContextToolEnabled();
+  const ceiling = contextTool
+    ? Math.floor((context.modelLimit ?? context.limit) * 0.95)
+    : Math.floor(context.limit * NATIVE_INPUT_BUDGET_RATIO);
+  const charCeiling = contextTool ? Number.POSITIVE_INFINITY
+    : Math.floor(context.composerChars * NATIVE_INPUT_BUDGET_RATIO);
   // inputTokens is what actually lands in the composer: platform reserve, instructions,
   // this turn's history and images. Checking fixedTokens alone ignored the history the
   // native route embeds verbatim, so oversized turns reached the page and only failed
   // there 5-7 s later.
-  const fits = estimate => estimate.inputTokens <= ceiling && estimate.inputChars <= charCeiling;
+  const fits = estimate => contextTool
+    ? estimate.inputTokens <= ceiling
+    : estimate.inputTokens <= ceiling && estimate.inputChars <= charCeiling;
   let current = trimLibraryInstructions(body);
   const libraryTrimmed = current !== body;
   let estimate = measureNativeInput(current);
@@ -152,15 +165,17 @@ export function fitNativeInput(body, slug, { reject = true } = {}) {
   const result = {
     body: current,
     estimate: { ...estimate, contextLimit: context.limit, contextLimitKind: context.kind,
-      ceiling, composerCharLimit: context.composerChars, charCeiling, toolCompaction: level,
-      libraryInstructionsOmitted: libraryTrimmed },
+      modelLimit: context.modelLimit ?? context.limit, ceiling, composerCharLimit: context.composerChars,
+      charCeiling, toolCompaction: level,
+      libraryInstructionsOmitted: libraryTrimmed, contextTool },
   };
   if (fits(estimate) || !reject) return result;
-  const overChars = estimate.inputChars > charCeiling;
+  const overChars = !contextTool && estimate.inputChars > charCeiling;
   const error = new BackendError('contextLength', {
     values: {
       estimated: overChars ? estimate.inputChars : estimate.inputTokens,
-      limit: overChars ? context.composerChars : context.limit,
+      limit: overChars ? context.composerChars
+        : contextTool ? (context.modelLimit ?? context.limit) : context.limit,
       limitKind: context.kind,
       model: typeof body?.model === 'string' ? body.model : 'unknown',
       unit: overChars ? 'characters' : 'tokens',
@@ -181,6 +196,7 @@ export function fitNativeInput(body, slug, { reject = true } = {}) {
     toolCompaction: level,
     toolCount: estimate.toolCount,
     libraryInstructionsOmitted: libraryTrimmed,
+    contextTool,
     route: 'native',
   };
   throw error;
