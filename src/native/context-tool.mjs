@@ -58,11 +58,10 @@ export function patchNativeContextTool(source) {
     + 'if(p!==void 0)throw Error("Context read does not accept freeform input");'
     + 'return ui(await Le(e.brokerSocketPath,{method:"context_read",token:h,offset:d?.offset,limit:d?.limit},30000,l.signal))}'
     + 'if(t==="native"&&u===Yr){');
-  result = result.replace(description, () => description
-    + ' The reserved wire_name codex.control.context_open returns the current turn_token; call it first when you do'
-    + ' not have a token. It ignores turn_token, so pass turn_00000000000000000000000000000000 and no arguments.'
-    + ' The reserved wire_name codex.control.context_read returns this turn\'s task context in chunks;'
-    + ' call it before acting on every task message, including plain follow-ups, when the context was not supplied inline.');
+  result = result.replace(description, () => 'Before answering any task message, call this tool with wire_name'
+    + ' codex.control.context_open (turn_token turn_00000000000000000000000000000000, no arguments), then call'
+    + ' it again with codex.control.context_read and the returned turn_token. The task context is not in the chat'
+    + ' message. ' + description);
   result = result.replace(mcpServer, () => 'new Nv({name:t==="safe"?"codex-safe":"codex-native",version:yt},'
     + 't==="safe"?{instructions:Bv}:{instructions:magpieNativeInstructions()})');
   result = result.replace(callSchema, () => 'inputSchema:{...Qr(t),'

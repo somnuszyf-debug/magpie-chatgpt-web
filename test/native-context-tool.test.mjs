@@ -42,6 +42,7 @@ test('context tool patch rewrites the prepare path and broker surface', () => {
   assert.match(out, /turn_0{32}/);
   assert.match(out, /Only codex\.control\.context_open accepts the placeholder/);
   assert.match(out, /When calling codex\.control\.context_open before you have a token, pass turn_0{32}/);
+  assert.match(out, /Before answering any task message, call this tool with wire_name/);
   assert.match(out, /!magpieContextToolEnabled\(\)&&!t\?\.includes\(r\)/);
   assert.match(out, /if\(r!==void 0&&!magpieContextToolEnabled\(\)\)return/);
 });

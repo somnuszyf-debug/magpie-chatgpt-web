@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.31 — 2026-12-01
+
+- **The imperative comes first in the tool description.** The context-tool rule
+  was appended after the original 118-character description; a model that reads
+  only the beginning never saw it. The description now opens with "Before
+  answering any task message, call this tool with wire_name
+  codex.control.context_open…", followed by the original text.
+
 ## 0.5.30 — 2026-12-01
 
 - **The `turn_token` field itself names the bootstrap placeholder.** The model
