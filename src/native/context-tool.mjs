@@ -18,7 +18,12 @@
 //
 // Self-contained for preload embedding with patchNativeContextTool.toString():
 // no imports and only standard globals.
-import { NATIVE_GLOBAL_HEADER, NATIVE_GLOBAL_INSTRUCTIONS_SOURCE, NATIVE_WORKSPACE_INSTRUCTIONS } from './manifest.mjs';
+import {
+  NATIVE_GLOBAL_HEADER,
+  NATIVE_GLOBAL_INSTRUCTIONS_SOURCE,
+  NATIVE_PERSONA_SOURCE,
+  NATIVE_WORKSPACE_INSTRUCTIONS,
+} from './manifest.mjs';
 
 // Emitted into the preload as a string, so the helper text and the fingerprint
 // in provision.mjs come from the same source instead of two drifting copies.
@@ -29,6 +34,7 @@ import { NATIVE_GLOBAL_HEADER, NATIVE_GLOBAL_INSTRUCTIONS_SOURCE, NATIVE_WORKSPA
 // startup, which silently drops the whole native path to the text fallback.
 export const nativeHelperStatements = Object.freeze({
   globalInstructions: NATIVE_GLOBAL_INSTRUCTIONS_SOURCE,
+  persona: NATIVE_PERSONA_SOURCE,
   nativeInstructions: 'function magpieNativeInstructions(){var g=magpieGlobalInstructions();return['
     + `g?${JSON.stringify(NATIVE_GLOBAL_HEADER)}+g:"",`
     + NATIVE_WORKSPACE_INSTRUCTIONS.map(line => JSON.stringify(line)).join(',')
@@ -42,7 +48,8 @@ export function nativeContextToolEnabled(env = process.env) {
 
 export function patchNativeContextTool(source, helpers) {
   if (typeof source !== 'string') throw new TypeError('Native context tool requires source text');
-  if (!helpers || typeof helpers.globalInstructions !== 'string' || typeof helpers.nativeInstructions !== 'string')
+  if (!helpers || typeof helpers.globalInstructions !== 'string' || typeof helpers.nativeInstructions !== 'string'
+    || typeof helpers.persona !== 'string')
     throw new TypeError('Native context tool requires helper statements; the preload has no module scope to read them from');
   // Local on purpose: this function is stringified into the preload.
   const helperLine = statement => (statement.endsWith('}') ? statement : `${statement}}`)
@@ -75,6 +82,12 @@ export function patchNativeContextTool(source, helpers) {
     + 'if(n&&s.localTools&&!o&&!e._compactionRequest&&magpieContextToolEnabled()){'
     + 'magpieStashTurnContext(n,be);'
     + 'let mt=magpiePlainText(D);'
+    // ChatGPT caches connector mcp_server_instructions at connector creation,
+    // and temporary chats were answering without them. The Codex identity
+    // therefore travels with the first message of each conversation; a page
+    // that already owns the earlier message must not receive it again.
+    + 'var pk=e.conversationKey,pf=globalThis.__magpiePersonaSent||(globalThis.__magpiePersonaSent=new Set);'
+    + 'if(mt&&!(pk&&pf.has(pk))){var pt=magpiePersonaText();if(pt){mt=pt+"\\n\\n---\\n\\n"+mt;if(pk)pf.add(pk)}}'
     + 'return{text:mt||"Continue the current Codex task.",images:L,...O}'
     + '}'
     + 'return{text:[...p,...re,...h,...m,...w,...g,ve,"```text","<codex_context_json>",be,"</codex_context_json>","```",...qe].join(`\n`),images:L,...O}';
@@ -251,6 +264,7 @@ export function patchNativeContextTool(source, helpers) {
     + 'if(c.offset!==void 0)msg.offset=c.offset;if(c.limit!==void 0)msg.limit=c.limit;'
     + 'return ui(await Le(e.brokerSocketPath,msg,30000,l.signal))})}'
     + helperLine(helpers.globalInstructions)
+    + helperLine(helpers.persona)
     + helperLine(helpers.nativeInstructions)
     + '\n';
   return result + '\n' + helperSource;

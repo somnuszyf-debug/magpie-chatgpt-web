@@ -460,9 +460,17 @@ export async function provisionNativeHarness({
       if (now() >= deadline || attempt === attempts - 1) break;
       await sleep(Math.min(pollIntervalMs, deadline - now()));
     }
-    requireValue(visible, stage);
+    requireValue(visible, 'connectorTunnelMissing');
 
     stage = 'connectorCreate';
+    // The connector list endpoint returns 404 on some account tiers, so the
+    // exact-name lookup below cannot always see an existing connector. A
+    // duplicate create answers 409 with `existing_connector_id`; adopt that
+    // instead of failing, otherwise a stale snapshot can never be rebuilt.
+    const adoptDuplicate = data => {
+      const id = data?.detail?.existing_connector_id;
+      return typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id) ? id : null;
+    };
     let connector;
     const deleteConnector = async id => {
       const removed = await request(`/backend-api/aip/connectors/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -514,18 +522,38 @@ export async function provisionNativeHarness({
         }
       }
       if (!connector) {
-        // A lost creation response cannot be recovered from a 404 list. Do not
-        // duplicate an unknown remote result; leave the intent for recovery.
-        requireValue(!state.connectorCreatePending || !listingUnavailable, stage);
-        state.connectorCreatePending = true;
-        state.connectorCreateFingerprint = fingerprint;
-        await persist();
-        connector = connectorFrom(checked(await request('/backend-api/aip/connectors/mcp', {
+        // Some account tiers answer 404 for the connector list, so an existing
+        // connector cannot be discovered by name. A duplicate create answers
+        // 409 with `existing_connector_id`; adopt it when this manifest created
+        // it (only the response was lost) and replace it otherwise, because any
+        // other one carries a frozen snapshot of older tools or instructions.
+        const create = () => request('/backend-api/aip/connectors/mcp', {
           method: 'POST', body: {
             name: connectorName, description: 'Codex tools via Magpie', tunnel_id: state.tunnelId,
             logo_url: null, auth_request: { supported_auth: [{ type: 'NONE' }] },
           },
-        }), stage));
+        });
+        const pendingThisManifest = state.connectorCreatePending
+          && state.connectorCreateFingerprint === fingerprint;
+        state.connectorCreatePending = true;
+        state.connectorCreateFingerprint = fingerprint;
+        await persist();
+        let created = await create();
+        if (created.status === 409) {
+          const existingId = adoptDuplicate(created.data);
+          requireValue(existingId, stage);
+          const existing = connectorFrom(checked(await request(
+            `/backend-api/aip/connectors/${encodeURIComponent(existingId)}?include_actions=true`), stage));
+          const adoptable = pendingThisManifest && existing?.id === existingId
+            && existing.name === connectorName && existing.tunnel_id === state.tunnelId;
+          if (adoptable) connector = existing;
+          else {
+            await deleteConnector(existingId);
+            created = await create();
+            requireValue(created.status !== 409, stage);
+          }
+        }
+        if (!connector) connector = connectorFrom(checked(created, stage));
       }
       state.connectorId = idOf(connector?.id, stage);
       delete state.connectorCreatePending;

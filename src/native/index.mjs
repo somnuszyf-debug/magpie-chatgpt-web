@@ -58,10 +58,15 @@ export function ensureNative(account, options = {}) {
     // Snapshot while the backend holds its BrowserContext lease; crash restarts
     // must not attempt to use a context that the idle browser pool has closed.
     const storage = await exportStorageState(account.context);
+    // `??` does not guard '', [] or a stale placeholder. A non-string here
+    // reaches the child config as an invalid chromeExecutablePath and the
+    // daemon dies a few seconds into startup with only "upstream" to show.
+    const configuredChrome = typeof account.chromeExecutablePath === 'string' ? account.chromeExecutablePath.trim() : '';
+    const chromeExecutablePath = configuredChrome || await findChromeExecutable();
     const daemon = (options.createDaemon ?? (settings => new NativeDaemon(settings)))({ home, ...installed,
       appName: `Codex Magpie ${profile.slice(0, 8)}`,
       browserEndpoint: endpoint,
-      chromeExecutablePath: account.chromeExecutablePath ?? await findChromeExecutable(), capabilities, nativeOptions: settings,
+      chromeExecutablePath, capabilities, nativeOptions: settings,
       continuityPeers: options.continuityPeers, storageState: async () => storage });
     // A failed startup may still own a live OS lease until cleanup succeeds.
     // Retain it so the next attempt and shutdown can retry that cleanup.

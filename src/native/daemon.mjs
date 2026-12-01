@@ -132,7 +132,7 @@ export class NativeDaemon {
     clearTimeout(this.restartTimer);
     this.restartTimer = null;
     this.controller = new AbortController();
-    this.starting = this.launch(this.controller.signal).catch(async () => {
+    this.starting = this.launch(this.controller.signal).catch(async cause => {
       this.ready = false;
       if (!this.ownerLock) this.desired = false; // A contender must never steal a later lease by retrying.
       else {
@@ -142,7 +142,12 @@ export class NativeDaemon {
           if (!this.startedAt || !this.desired) await this.releaseOwnership();
         } catch { /* retain ownership and pending cleanup for stop/start retry */ }
       }
-      throw new Error('Native daemon startup failed');
+      // The startup failure reason used to be swallowed here, which turned
+      // every distinct outage into the same opaque "upstream" error. Keep the
+      // cause chain so the loader log can name the real stage.
+      const failure = new Error('Native daemon startup failed');
+      failure.cause = cause;
+      throw failure;
     }).finally(() => { this.starting = null; if (this.desired && !this.ready) this.scheduleRestart(); });
     return this.starting;
   }
@@ -283,24 +288,35 @@ export class NativeDaemon {
   command(args, signal) {
     return new Promise((resolve, reject) => {
       signal?.throwIfAborted();
-      let output = '', settled = false;
+      let output = '', diagnostics = '', settled = false;
       // The broker's MCP subprocess reads no checkpoints and must not become
       // a second store owner through the tunnel client's inherited environment.
       const { MAGPIE_NATIVE_CHECKPOINT_HOME: _checkpointHome,
         MAGPIE_NATIVE_CONTINUITY_ROOT: _continuityRoot, MAGPIE_NATIVE_CONTINUITY_PEERS: _continuityPeers,
         MAGPIE_NATIVE_CONTINUITY_POLICY: _continuityPolicy, ...tunnelEnv } = this.childEnv;
-      const child = this.spawn(this.tunnelBinary, args, { cwd: this.home, env: tunnelEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      const child = this.spawn(this.tunnelBinary, args, { cwd: this.home, env: tunnelEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       this.commandChildren.add(child);
+      // Tunnel failures previously surfaced as a bare "command failed" with no
+      // reason. Keep the last diagnostic line so the loader log can name the
+      // real stage instead of collapsing to "upstream".
+      const detail = () => diagnostics.trim().split(/\r?\n/).filter(Boolean).pop()?.slice(0, 300);
       const finish = (error, data) => {
         if (settled) return;
         settled = true; clearTimeout(timer); signal?.removeEventListener('abort', abort);
-        if (error) { child.kill(); reject(new Error('Native tunnel command failed')); } else resolve(data);
+        if (error) {
+          child.kill();
+          const failure = new Error(`Native tunnel command failed: ${args[0]} ${args[1] ?? ''}`.trim());
+          const reason = detail();
+          if (reason) failure.cause = new Error(reason);
+          reject(failure);
+        } else resolve(data);
       };
       const abort = () => finish(true);
       const timer = setTimeout(abort, this.startupTimeoutMs);
       signal?.addEventListener('abort', abort, { once: true });
       child.once('error', abort);
       child.stdout.on('data', bytes => { output += bytes; if (output.length > 1 << 20) finish(true); });
+      child.stderr.on('data', bytes => { diagnostics = (diagnostics + bytes).slice(-4096); });
       child.once('close', code => {
         this.commandChildren.delete(child);
         if (code !== 0) return finish(true);

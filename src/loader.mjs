@@ -77,7 +77,9 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
                   // native install into "502 after 3m": log the outage shape so
                   // the fallback is visible in the host log.
                   const safe = value => typeof value === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(value) ? value : undefined;
-                  const shape = { name: safe(error?.name), code: safe(error?.code), causeCode: safe(error?.cause?.code) };
+                  const reason = value => typeof value === 'string' ? value.replace(/[^A-Za-z0-9 _.:/=()-]/g, '').slice(0, 200) : undefined;
+                  const shape = { name: safe(error?.name), code: safe(error?.code), causeCode: safe(error?.cause?.code),
+                    cause: reason(error?.cause?.message), root: reason(error?.cause?.cause?.message ?? error?.cause?.cause) };
                   console.warn('[chatgpt-web] native_startup_failure ' + JSON.stringify(shape));
                   try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'error',
                     message: 'nativeStartupFailure ' + JSON.stringify(shape) } }); } catch {}

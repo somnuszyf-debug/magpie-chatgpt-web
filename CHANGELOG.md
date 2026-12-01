@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.38 — 2026-12-01
+
+- **The Codex persona survives the composer budget again.** The native route
+  trims the 97 KB Magpie Library block out of `~/.codex/AGENTS.md` so a turn
+  fits the measured 45K-token composer window, but it replaced the whole block
+  with `[Magpie Library instructions omitted…]`. The block also contains the
+  identity and greeting contract, so the page answered as plain ChatGPT
+  (`在呢！有什么我可以帮你？`) instead of `海鸥在线，你要整点薯条吗？`. A real
+  recorded turn showed the trimmed message and the default voice, confirming
+  the persona never reached the model.
+- **The trim now keeps the persona head.** Everything before
+  `## CTF / Red-team Global Coverage` (identity, always-on flags, greeting
+  contract, ~2 KB) is preserved; only the remainder is replaced.
+- **First message of a conversation carries the persona.** ChatGPT caches a
+  connector's `mcp_server_instructions` at creation time and temporary chats
+  were answering without them, so the context-tool preload prepends the same
+  persona head to the first composer message of each `conversationKey`. A
+  retained page already owns that message and never receives it twice.
+
 ## 0.5.37 — 2026-12-01
 
 - **The native runtime starts again, so the Codex persona reaches the page.**

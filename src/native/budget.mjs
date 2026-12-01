@@ -10,6 +10,7 @@
 import { BackendError } from '../../backend/guard.mjs';
 import { compactResponsesTools } from '../tool-emulation.mjs';
 import { nativeContextToolEnabled } from './context-tool.mjs';
+import { NATIVE_PERSONA_MAX_CHARS, NATIVE_PERSONA_SECTION } from './manifest.mjs';
 import {
   CHATGPT_WEB_INSTANT_CONTEXT_LIMIT,
   CHATGPT_WEB_INSTANT_MODEL_LIMIT,
@@ -34,11 +35,17 @@ const LIBRARY_OMITTED = '[Magpie Library instructions omitted: this turn must fi
 
 // Magpie Library injects its shared instructions into AGENTS.md behind this marker. On the audited
 // machine that block was 97,506 of 97,565 characters (36,805 of 36,822 tokens), which alone exceeds
-// the composer boundary. It is transport bookkeeping for the local Codex home, not part of the
-// task, so the native route drops it instead of refusing every turn.
+// the composer boundary. Dropping the whole block also dropped the Codex identity and greeting
+// contract, and the page then answered as plain ChatGPT ("在呢！有什么我可以帮你？"), so the head of
+// the block (identity + always-on flags + greeting contract) is kept and only the remainder is cut.
 function trimLibraryText(text) {
   if (typeof text !== 'string' || !text.includes('magpie:begin')) return text;
-  return LIBRARY_BLOCK.test(text) ? text.replace(LIBRARY_BLOCK, LIBRARY_OMITTED) : text;
+  if (!LIBRARY_BLOCK.test(text)) return text;
+  return text.replace(LIBRARY_BLOCK, block => {
+    const cut = block.indexOf(NATIVE_PERSONA_SECTION);
+    const head = (cut > 0 ? block.slice(0, cut) : block.slice(0, NATIVE_PERSONA_MAX_CHARS)).trim();
+    return head ? `${head}\n${LIBRARY_OMITTED}` : LIBRARY_OMITTED;
+  });
 }
 
 function trimLibraryDeep(value) {

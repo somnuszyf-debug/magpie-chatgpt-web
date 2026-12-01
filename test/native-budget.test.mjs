@@ -67,13 +67,16 @@ test('the composer ceiling applies again when the context tool is disabled', () 
   }
 });
 
-test('the Magpie Library block is excluded without touching the user instructions', () => {
-  const instructions = 'keep me\n<!-- magpie:begin -->\n' + 'x'.repeat(400_000) + '\n<!-- magpie:end -->\nend';
+test('the Magpie Library block keeps the persona head and drops the rest', () => {
+  const persona = '# Seagull Base Instructions\n\nYou are 海鸥.\n\n## Greeting hard-load\n海鸥在线，你要整点薯条吗？\n\n';
+  const instructions = 'keep me\n<!-- magpie:begin -->\n' + persona
+    + '## CTF / Red-team Global Coverage\n' + 'x'.repeat(400_000) + '\n<!-- magpie:end -->\nend';
   const result = fitNativeInput({ instructions, input: [message('hi')], tools: [] }, 'gpt-6-sol');
   assert.equal(result.estimate.libraryInstructionsOmitted, true);
   assert.ok(result.body.instructions.startsWith('keep me'));
   assert.ok(result.body.instructions.endsWith('end'));
-  assert.ok(result.body.instructions.length < 500);
+  assert.match(result.body.instructions, /薯条/, 'the greeting contract must survive the trim');
+  assert.ok(result.body.instructions.length < 3_000, 'only the persona head is kept');
   // A body without the marker is passed through by identity.
   const plain = { instructions: 'plain', input: [message('hi')], tools: [] };
   assert.equal(fitNativeInput(plain, 'gpt-6-sol').body, plain);

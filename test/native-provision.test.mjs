@@ -219,7 +219,7 @@ class FakeServer {
     this.connectors = [];
     this.deleted = [];
     this.link = null;
-    this.created = { tunnel: 0, key: 0, connector: 0, link: 0, permission: 0 };
+    this.created = { tunnel: 0, key: 0, connector: 0, connectorConflict: 0, link: 0, permission: 0 };
     this.calls = [];
     this.navigation = [];
     this.visibility = [true];
@@ -310,6 +310,13 @@ class FakeServer {
         name: NAME, description: 'Codex tools via Magpie', tunnel_id: TUNNEL,
         logo_url: null, auth_request: { supported_auth: [{ type: 'NONE' }] },
       });
+      const existing = this.connectors.find(item => item.name === NAME);
+      if (existing) {
+        // ChatGPT answers a duplicate name with the ID of the connector that
+        // already holds it; the client must adopt or replace it, not fail.
+        this.created.connectorConflict++;
+        return jsonResponse({ detail: { message: LEAK, existing_connector_id: existing.id } }, 409);
+      }
       const connector = { id: 'connector-one', name: NAME, tunnel_id: TUNNEL, actions: [{ name: 'tools' }] };
       this.connectors.push(connector);
       this.created.connector++;
@@ -387,7 +394,7 @@ test('name uses exactly the first eight profile characters', () => {
 test('fresh run uses the captured session, exact bodies, UI key and same-origin ChatGPT fetch', async t => {
   const { options, state, server, pages } = await fixture(t);
   assert.deepEqual(await provision(options), { tunnelId: TUNNEL, runtimeKey: KEY, connectorId: 'connector-one', linkId: 'link-one' });
-  assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, link: 1, permission: 1 });
+  assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, connectorConflict: 0, link: 1, permission: 1 });
   assert.deepEqual(server.secrets, [KEY]);
   assert.deepEqual(server.hooks, [{ tunnelId: TUNNEL, runtimeKey: KEY }]);
   const checkpoint = await state();
@@ -451,11 +458,11 @@ test('setup → ensureNative → real provisioner aborts after durable key; expl
   assert.equal(JSON.parse(await readFile(stateFile, 'utf8')).secretSaved, true);
   assert.equal((await readSetupStatus(account, { root })).stage, 'cancelled');
   assert.ok(stops > 0);
-  assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 0, link: 0, permission: 0 });
+  assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 0, connectorConflict: 0, link: 0, permission: 0 });
   assert.ok(pages.every(page => page.closed));
   cancelOnStart = false;
   assert.equal((await start()).state, 'ready');
-  assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, link: 1, permission: 1 });
+  assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, connectorConflict: 0, link: 1, permission: 1 });
 });
 
 test('a saved account whose connector snapshot moved is rebuilt on the next ensureNative', async t => {
@@ -554,7 +561,7 @@ for (const [point, savedField] of interruptions) {
     assert.ok((await state())[savedField]);
     assert.ok(pages.every(page => page.closed));
     await provision(options);
-    assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, link: 1, permission: 1 });
+    assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, connectorConflict: 0, link: 1, permission: 1 });
     assert.deepEqual(server.secrets, [KEY]);
     assert.equal((await state()).verified, true);
   });
@@ -566,7 +573,7 @@ for (const point of ['tunnelCreated', 'connectorCreated', 'linkCreated', 'permis
     server.failAt = point;
     await rejectsSafely(() => provision(options));
     await provision(options);
-    assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, link: 1, permission: 1 });
+    assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, connectorConflict: 0, link: 1, permission: 1 });
   });
 }
 
@@ -583,7 +590,7 @@ test('existing exact tunnel is reused; an unverified connector is replaced', asy
   // No state file means no fingerprint, so the snapshot is untrusted: the
   // found connector is dropped and rebuilt with the current manifest.
   assert.deepEqual(server.deleted, ['connector-one']);
-  assert.deepEqual(server.created, { tunnel: 0, key: 1, connector: 1, link: 1, permission: 1 });
+  assert.deepEqual(server.created, { tunnel: 0, key: 1, connector: 1, connectorConflict: 0, link: 1, permission: 1 });
   assert.ok(server.calls.some(call => call.path.includes('cursor=page-two')));
 });
 
@@ -686,18 +693,61 @@ test('a failed connector listing other than 404 does not permit blind creation',
   assert.equal(server.created.connector, 0);
 });
 
-test('lost connector response with unavailable listing never duplicates; later listing recovers it', async t => {
+test('lost connector response with unavailable listing recovers through the 409 without duplicating', async t => {
   const { options, server, state } = await fixture(t);
   server.listUnavailable = true;
   server.failAt = 'connectorCreated';
   await rejectsSafely(() => provision(options), 'connectorCreate');
   assert.equal((await state()).connectorCreatePending, true);
-  await rejectsSafely(() => provision(options), 'connectorCreate');
+  const result = await provision(options);
   assert.equal(server.created.connector, 1);
-  server.listUnavailable = false;
-  await provision(options);
-  assert.equal(server.created.connector, 1);
+  assert.equal(server.created.connectorConflict, 1);
+  assert.equal(result.connectorId, 'connector-one');
   assert.equal((await state()).connectorCreatePending, undefined);
+});
+
+test('an unavailable connector list recovers through the duplicate-name 409', async t => {
+  const { options, server, state } = await fixture(t);
+  // Provision once so a connector with this exact name exists remotely.
+  await provision(options);
+  const checkpoint = await state();
+  // Simulate the lost create response: the connector is there, but the
+  // checkpoint never learned its ID, and the list endpoint is unavailable.
+  await writeFile(options.stateFile, `${JSON.stringify({
+    ...checkpoint, connectorId: undefined, linkId: undefined, permissionGranted: undefined,
+    verified: undefined, connectorCreatePending: true,
+    connectorCreateFingerprint: checkpoint.manifestFingerprint,
+  }, null, 2)}\n`);
+  server.listUnavailable = true;
+  server.created.connector = 0;
+  const result = await provision(options);
+  assert.equal(result.connectorId, 'connector-one', 'the 409 id is adopted');
+  assert.equal(server.created.connector, 0, 'no duplicate is created');
+  assert.equal(server.created.connectorConflict, 1);
+  assert.deepEqual(server.deleted, [], 'the adopted connector is not deleted');
+  assert.equal((await state()).connectorCreatePending, undefined);
+  assert.equal((await state()).verified, true);
+});
+
+test('a duplicate name from an older manifest is replaced instead of adopted', async t => {
+  const { options, server, state } = await fixture(t);
+  await provision(options);
+  const checkpoint = await state();
+  // The connector predates the current manifest, so it carries a frozen
+  // snapshot and must be deleted before the replacement is created.
+  await writeFile(options.stateFile, `${JSON.stringify({
+    ...checkpoint, connectorId: undefined, linkId: undefined, permissionGranted: undefined,
+    verified: undefined, connectorCreatePending: false,
+    connectorCreateFingerprint: 'f'.repeat(64),
+  }, null, 2)}\n`);
+  server.listUnavailable = true;
+  server.created.connector = 0;
+  const result = await provision(options);
+  assert.deepEqual(server.deleted, ['connector-one']);
+  assert.equal(server.created.connectorConflict, 1);
+  assert.equal(server.created.connector, 1, 'a replacement connector is created');
+  assert.equal(result.connectorId, 'connector-one');
+  assert.equal((await state()).verified, true);
 });
 
 for (const status of [403, 400]) {

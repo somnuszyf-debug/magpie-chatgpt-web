@@ -35,6 +35,7 @@ function helperApi(out, processLike = process) {
     stash:magpieStashTurnContext, read:magpieReadTurnContext, open:magpieOpenTurnContext,
     plain:magpiePlainText, env:magpieEnvironment, workspace:magpieOpenWorkspace,
     readWorkspace:magpieReadWorkspace, instructions:magpieNativeInstructions,
+    persona:magpiePersonaText,
     register:magpieRegisterWorkspaceTools, tokens:__magpieWorkspaceTokens,
   };`)(processLike);
 }
@@ -43,6 +44,7 @@ test('the patch rewrites the composer, broker and MCP surface', () => {
   const out = patchNativeContextTool(synthetic(), nativeHelperStatements);
   assert.match(out, /magpieStashTurnContext\(n,be\)/);
   assert.match(out, /return\{text:mt\|\|"Continue the current Codex task\."/);
+  assert.match(out, /var pt=magpiePersonaText\(\);if\(pt\)\{mt=pt\+"\\n\\n---\\n\\n"\+mt/);
   assert.equal(out.split('"<codex_context_json>",be,"</codex_context_json>"').length - 1, 1,
     'the original composer return stays as the fallback');
   assert.match(out, /"submit_compaction_handoff","context_open","context_read","workspace_open","workspace_read"\]\.includes\(e\.method\)/);
@@ -76,6 +78,21 @@ test('the patch still works after being stringified into the preload', () => {
   const api = helperApi(out);
   assert.equal(api.instructions(), nativeInstructionsText());
   assert.match(out, /function magpieRegisterWorkspaceTools/);
+  assert.match(out, /function magpiePersonaText/);
+});
+
+test('the persona helper keeps the identity and greeting contract only', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'magpie-persona-'));
+  await mkdir(join(home, '.codex'), { recursive: true });
+  await writeFile(join(home, '.codex', 'AGENTS.md'),
+    '<!-- magpie:begin -->\n# Seagull\nYou are 海鸥.\n## Greeting hard-load\n海鸥在线，你要整点薯条吗？\n'
+    + '## CTF / Red-team Global Coverage\n' + 'x'.repeat(50_000) + '\n<!-- magpie:end -->\n');
+  const processLike = { env: { USERPROFILE: home, HOME: home }, getBuiltinModule: process.getBuiltinModule.bind(process) };
+  const api = helperApi(patchNativeContextTool(synthetic(), nativeHelperStatements), processLike);
+  const persona = api.persona();
+  assert.match(persona, /薯条/);
+  assert.match(persona, /^<!-- magpie:begin/);
+  assert.doesNotMatch(persona, /x{1000}/, 'the rest of the Library block must not ride along');
 });
 
 test('the emitted instructions equal the manifest that is fingerprinted', () => {

@@ -33,6 +33,28 @@ export const NATIVE_GLOBAL_INSTRUCTIONS_SOURCE =
   + 'return text.length>6000?text.slice(0,6000)+"\\n[global instructions truncated at 6000 characters; read the full file with read when needed]":text'
   + '}catch{return ""}}';
 
+// The persona header that must survive the composer budget: identity, always-on
+// rules and the greeting contract. The full Library block is ~97 KB and cannot
+// fit a 45K-token composer, but dropping all of it left the page model with no
+// Codex identity at all (it answered "在呢！有什么我可以帮你？"), so the head of
+// the block travels with the first message of every conversation.
+export const NATIVE_PERSONA_MAX_CHARS = 2400;
+export const NATIVE_PERSONA_SECTION = '## CTF / Red-team Global Coverage';
+export const NATIVE_PERSONA_SOURCE =
+  'function magpiePersonaText(){try{'
+  + 'if(typeof process.getBuiltinModule!=="function")return "";'
+  + 'var fs=process.getBuiltinModule("fs"),path=process.getBuiltinModule("path");'
+  + 'var home=process.env.USERPROFILE||process.env.HOME||"";if(!home)return "";'
+  + 'var text=fs.readFileSync(path.join(home,".codex","AGENTS.md"),"utf8");'
+  + 'if(typeof text!=="string"||!text.trim())return "";'
+  + 'var begin=text.indexOf("<!-- magpie:begin");'
+  + 'var body=begin>=0?text.slice(begin):text;'
+  + 'var cut=body.indexOf(' + JSON.stringify(NATIVE_PERSONA_SECTION) + ');'
+  + 'var head=cut>0?body.slice(0,cut):body;'
+  + 'if(head.length>' + NATIVE_PERSONA_MAX_CHARS + ')head=head.slice(0,' + NATIVE_PERSONA_MAX_CHARS + ');'
+  + 'head=head.trim();return /薯条|海鸥/.test(head)?head:""'
+  + '}catch{return ""}}';
+
 export const NATIVE_WORKSPACE_INSTRUCTIONS = Object.freeze([
   'Call open_workspace when starting work in a project folder without a usable workspace_id, then reuse the returned workspace_id for subsequent operations in that workspace.',
   'Follow instructions returned by open_workspace. Before working under a path listed in available_agents_files, use read to inspect that instruction file and follow it.',
@@ -45,6 +67,7 @@ export const NATIVE_WORKSPACE_INSTRUCTIONS = Object.freeze([
 // the same source string. Evaluating it here keeps one implementation of the
 // 6,000-character rule instead of a drifting copy.
 const readGlobalInstructions = new Function(`${NATIVE_GLOBAL_INSTRUCTIONS_SOURCE}\nreturn magpieGlobalInstructions();`);
+const readPersona = new Function(`${NATIVE_PERSONA_SOURCE}\nreturn magpiePersonaText();`);
 
 export function nativeGlobalInstructions() {
   try { return String(readGlobalInstructions() ?? ''); } catch { return ''; }
@@ -54,6 +77,10 @@ export function nativeInstructionsText() {
   const global = nativeGlobalInstructions();
   return [global ? NATIVE_GLOBAL_HEADER + global : '', ...NATIVE_WORKSPACE_INSTRUCTIONS]
     .filter(Boolean).join(' ');
+}
+
+export function nativePersonaText() {
+  try { return String(readPersona() ?? ''); } catch { return ''; }
 }
 
 export function nativeManifestFingerprint() {
