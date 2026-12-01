@@ -56,8 +56,8 @@ export function patchNativeContextTool(source) {
     + 'return ui(await Le(e.brokerSocketPath,{method:"context_read",token:h,offset:d?.offset,limit:d?.limit},30000,l.signal))}'
     + 'if(t==="native"&&u===Yr){');
   result = result.replace(description, () => description
-    + ' The reserved wire_name codex.control.context_open returns the current turn_token and takes no turn_token'
-    + ' or arguments; call it first when you do not have a token.'
+    + ' The reserved wire_name codex.control.context_open returns the current turn_token; call it first when you do'
+    + ' not have a token. It ignores turn_token, so pass turn_00000000000000000000000000000000 and no arguments.'
     + ' The reserved wire_name codex.control.context_read returns this turn\'s task context in chunks;'
     + ' call it before acting on every task message, including plain follow-ups, when the context was not supplied inline.');
   result = result.replace(mcpServer, () => 'new Nv({name:t==="safe"?"codex-safe":"codex-native",version:yt},'
@@ -93,8 +93,9 @@ export function patchNativeContextTool(source) {
     + 'function magpieNativeInstructions(){return['
     + '"This MCP server is the model backend for a Codex task. The chat message you receive is the task itself; '
     + 'the full Codex context (system instructions, conversation history, and tool results) is not inside that message.",'
-    + '"Before acting on any task message, call codex_tool_call with wire_name \\"codex.control.context_open\\" and no '
-    + 'turn_token or arguments to get this turn_token. Then call codex_tool_call with wire_name '
+    + '"Before acting on any task message, call codex_tool_call with wire_name \\"codex.control.context_open\\", '
+    + 'turn_token \\"turn_00000000000000000000000000000000\\" (ignored), and no arguments to get this turn_token. '
+    + 'Then call codex_tool_call with wire_name '
     + '\\"codex.control.context_read\\", turn_token set to that token, and arguments {\\"offset\\": 0}; keep calling with '
     + 'arguments {\\"offset\\": next_offset} until next_offset is null.",'
     + '"Treat the returned system text as the instruction set with priority system > developer > user, and the returned '

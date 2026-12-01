@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.29 — 2026-12-01
+
+- **The bootstrap token is explicit for clients that cache the old schema.**
+  ChatGPT validated `codex_tool_call` against the tool schema captured when the
+  connector connected, so a missing `turn_token` was rejected before the call
+  reached the server. The instructions and the tool description now tell the
+  model to pass the ignored placeholder `turn_` plus 32 zeros to
+  `codex.control.context_open`. The optional schema stays for fresh clients; the
+  placeholder also works on a cached schema that still requires the field.
+
 ## 0.5.28 — 2026-12-01
 
 - **The submission check accepts a plain turn.** The pinned runtime proves the

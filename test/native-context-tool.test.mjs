@@ -37,6 +37,7 @@ test('context tool patch rewrites the prepare path and broker surface', () => {
   assert.match(out, /magpieNativeInstructions\(\)/);
   assert.match(out, /turn_token:\$v\.optional\(\)/);
   assert.match(out, /call codex_tool_call with wire_name \\"codex\.control\.context_open\\"/);
+  assert.match(out, /turn_0{32}/);
   assert.match(out, /!magpieContextToolEnabled\(\)&&!t\?\.includes\(r\)/);
   assert.match(out, /if\(r!==void 0&&!magpieContextToolEnabled\(\)\)return/);
 });
