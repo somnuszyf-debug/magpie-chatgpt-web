@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.21 — 2026-12-01
+
+- **One Codex thread = one Web conversation.** The pinned runtime hashed the
+  conversation key from `{threadId, modelId, reasoning, modelFamily, compaction}`,
+  so changing model or effort inside the same thread silently opened a second
+  ChatGPT conversation. The key is now `{namespace, threadId, compaction}`; the
+  retained page already reselects model and effort on every reused turn. A new
+  Codex thread still yields a new page.
+- **Delta now proves the page instance before sending a tail.** Each retained
+  page owns a random per-entry instance, exposed through the local
+  `/magpie/conversation?thread=…` inspector. A URL change, idle retirement, a
+  closed page, LRU eviction or a daemon restart yields a different (or missing)
+  instance and forces the full history; the instance is refreshed after the turn
+  so the next delta describes the page that actually kept it.
+
 ## 0.5.20 — 2026-12-01
 
 No runtime change. Re-pins the installed copy after the changelog-only commits, so the plugin's

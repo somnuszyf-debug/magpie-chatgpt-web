@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 const HASH = /^[a-f0-9]{64}$/;
 const unavailableByDefault = () => Object.assign(new Error('Retained compaction source unavailable.'), {
   code: 'compaction_source_unavailable',
@@ -92,7 +94,11 @@ export class NativeRetainedPages {
         this.#checkAdmission(ticket, signal);
       }
       this.#checkAdmission(ticket, signal);
-      const entry = { key, appName, retired: false, stale: false, connectorBound: false };
+      // The instance is the only durable distinction between "the page this
+      // conversation started on" and a replacement page for the same URL. A
+      // side-car that only remembers history must not trust a page it cannot
+      // prove is the same one, so expose it to the lease holder.
+      const entry = { key, appName, instance: randomUUID(), retired: false, stale: false, connectorBound: false };
       this.#entries.set(key, entry);
       return this.#lease(entry, false, signal);
     } finally {
@@ -103,7 +109,7 @@ export class NativeRetainedPages {
 
   #lease(entry, reused, signal) {
     const owner = { done: deferred(), signals: new Map(), finishing: false, aborted: false,
-      delivered: reused, reused, url: entry.url, controller: new AbortController() };
+      delivered: reused, reused, url: entry.url, instance: entry.instance, controller: new AbortController() };
     entry.active = owner;
     owner.abort = reason => {
       if (!owner.aborted) owner.abortReason = reason;
@@ -149,6 +155,7 @@ export class NativeRetainedPages {
             entry.retired = true;
             await this.#dispose(entry);
           }
+          return { retained: keep, instance: entry.instance, url: entry.url };
         } finally {
           entry.active = null;
           for (const [watched, listener] of owner.signals) watched.removeEventListener('abort', listener);
@@ -209,7 +216,23 @@ export class NativeRetainedPages {
         throw error;
       }
     };
-    return Object.freeze({ reused, signal: owner.controller.signal, page, finish });
+    return Object.freeze({ reused, instance: entry.instance, url: entry.url,
+      signal: owner.controller.signal, page, finish });
+  }
+
+  // Non-reserving inspection used by the local side-car before it decides
+  // whether an earlier submission still describes this page. It mirrors the
+  // reuse conditions exactly: same retained handle, same URL, not stale/closed,
+  // connector still bound and inside the idle window.
+  info(key) {
+    if (typeof key !== 'string' || !HASH.test(key) || this.#closed) return null;
+    const entry = this.#entries.get(key);
+    if (!entry || entry.retired || entry.stale || !entry.page || entry.active) return null;
+    try {
+      if (!entry.connectorBound || entry.page.isClosed() || entry.page.url() !== entry.url) return null;
+      if (this.#now() - entry.idleAt >= this.#idleMs) return null;
+    } catch { return null; }
+    return { instance: entry.instance, url: entry.url, idleAt: entry.idleAt };
   }
 
   #markStale(entry) {

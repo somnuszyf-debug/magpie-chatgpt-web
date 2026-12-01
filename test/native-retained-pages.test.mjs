@@ -117,6 +117,41 @@ test('duplicate lazy reservations reject immediately, including before creation'
   await registry.close();
 });
 
+test('the page instance survives reuse and changes when the URL forces a replacement', async () => {
+  const registry = new NativeRetainedPages();
+  const { page } = await seed(registry);
+  const first = registry.info(key);
+  assert.equal(typeof first.instance, 'string');
+  assert.equal(first.url, 'https://fixture.invalid/conversation');
+
+  const reuse = await acquire(registry, { canResume: true, requireRetained: true });
+  assert.equal(reuse.reused, true);
+  assert.equal(reuse.instance, first.instance);
+  assert.equal(registry.info(key), null, 'an active lease is not inspectable');
+  await reuse.finish(retained);
+  assert.equal(registry.info(key).instance, first.instance);
+
+  await registry.close();
+  assert.equal(page.closeCalls, 1);
+});
+
+test('a changed URL yields a different page instance', async () => {
+  const registry = new NativeRetainedPages();
+  const { page } = await seed(registry);
+  const first = registry.info(key);
+  page.address = 'https://fixture.invalid/other';
+  const replacement = await acquire(registry, { canResume: true });
+  assert.equal(replacement.reused, false);
+  const next = new FakePage();
+  await replacement.page(() => next);
+  await replacement.finish(retained);
+  const second = registry.info(key);
+  assert.equal(typeof second.instance, 'string');
+  assert.notEqual(second.instance, first.instance);
+  assert.equal(second.url, next.address);
+  await registry.close();
+});
+
 test('active conflict never waits and adopts after the owner finishes', async () => {
   const registry = new NativeRetainedPages();
   const { page } = await seed(registry);

@@ -59,6 +59,24 @@ export function daemonProxy({ port, controlToken, compaction }, fetchImpl = glob
         return response.ok && data.service === 'codex-chatgpt-web' && data.mode === 'full' && data.accepting_turns !== false;
       } catch { return false; }
     },
+    // The retained page instance for a Codex thread. Anything other than a
+    // proven, reusable page answers null so incremental submission falls back
+    // to the full history instead of assuming a replacement page has it.
+    async conversation(threadId, signal) {
+      if (typeof threadId !== 'string' || !/^[0-9a-f-]{36}$/i.test(threadId)) return null;
+      if (!controlToken) return null;
+      try {
+        const response = await fetchImpl(`${base}/magpie/conversation?thread=${encodeURIComponent(threadId)}`, {
+          headers: { authorization: `Bearer ${controlToken}` },
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(3000)]) : AbortSignal.timeout(3000),
+          redirect: 'error',
+        });
+        if (!response.ok) return null;
+        const data = await response.json().catch(() => null);
+        if (data?.status !== 'ok' || data.retained !== true || typeof data.instance !== 'string') return null;
+        return { instance: data.instance, urlHash: typeof data.urlHash === 'string' ? data.urlHash : null };
+      } catch { return null; }
+    },
     responses(body, headers, signal) {
       const forwarded = new Headers({ 'content-type': 'application/json', accept: 'text/event-stream' });
       const normalized = normalizeNativeTurnMetadata(body, headers);
@@ -315,6 +333,7 @@ export class NativeDaemon {
     } catch { return false; }
   }
   responses(body, headers, signal) { return this.proxy.responses(body, headers, signal); }
+  conversation(threadId, signal) { return this.proxy.conversation(threadId, signal); }
   cleanup() {
     if (this.cleaning) return this.cleaning;
     if (!this.ownerLock) return Promise.resolve();

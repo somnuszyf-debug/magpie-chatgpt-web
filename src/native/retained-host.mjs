@@ -1,4 +1,42 @@
 import { NativeRetainedPages } from './retained-pages.mjs';
+import { createHash } from 'node:crypto';
+
+const HASH = /^[a-f0-9]{64}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Local daemon index. It is process-local on purpose: a restarted daemon has no
+// pages, so it must not answer with an instance the side-car could trust.
+const owners = new Map();
+const conversations = new Map();
+const urlHash = url => typeof url === 'string' && url
+  ? createHash('sha256').update(url).digest('hex').slice(0, 16) : null;
+
+// Registered by the patched conversation-key function on every parsed turn.
+globalThis.__magpieConversationKey = (key, threadId, compaction) => {
+  if (typeof key !== 'string' || !HASH.test(key)) return;
+  if (typeof threadId !== 'string' || !UUID.test(threadId)) return;
+  conversations.set(key, { threadId: threadId.toLowerCase(), compaction: compaction === true, at: Date.now() });
+  // Long-lived daemons see every thread this account ever used; the mapping only
+  // serves the current side-car query, so bound it instead of growing forever.
+  while (conversations.size > 4096) conversations.delete(conversations.keys().next().value);
+};
+
+// The side-car asks by Codex thread id; the newest ordinary (non-compaction)
+// conversation wins. A missing or unusable page answers retained:false so the
+// caller re-sends the whole history instead of assuming a lost page still has it.
+globalThis.__magpieConversationInfo = threadId => {
+  if (typeof threadId !== 'string' || !UUID.test(threadId)) return { retained: false };
+  const id = threadId.toLowerCase();
+  let chosen;
+  for (const [key, value] of conversations) {
+    if (value.threadId !== id || value.compaction) continue;
+    if (!chosen || value.at >= chosen.at) chosen = { key, at: value.at };
+  }
+  if (!chosen) return { retained: false };
+  const page = owners.get(chosen.key)?.info?.(chosen.key) ?? null;
+  return page
+    ? { retained: true, conversationKey: chosen.key, instance: page.instance, urlHash: urlHash(page.url), idleAt: page.idleAt }
+    : { retained: false, conversationKey: chosen.key };
+};
 
 // A managed browser is not a Launcher. This adapter owns only pages it creates
 // in its existing browser context, and reuses the pinned worker's normal
@@ -24,14 +62,17 @@ export function installNativeManagedRetention(Worker, { unavailable, accepted, e
   Worker.prototype.runExclusive = async function (turn) {
     if (!this.supportsNativeManagedRetention() || !turn.conversationKey) return original.call(this, turn);
     if (closing.has(this)) throw new Error('Managed retained browser is closing');
-    const lease = await registry(this).acquire({ key: turn.conversationKey, identity: { appName: this.config.appName },
+    const store = registry(this);
+    const lease = await store.acquire({ key: turn.conversationKey, identity: { appName: this.config.appName },
       requireRetained: turn.requireRetainedConversation === true,
       canResume: typeof turn.prepareResume === 'function', signal: turn.abortSignal });
+    owners.set(turn.conversationKey, store);
     turn = { ...turn, abortSignal: turn.abortSignal ? AbortSignal.any([turn.abortSignal, lease.signal]) : lease.signal };
     let completed = false;
     try {
       console.info('[chatgpt-web] retained_page ' + JSON.stringify({ traceId: turn.traceId,
-        phase: 'acquired', reused: lease.reused, compaction: turn.compaction === true }));
+        phase: 'acquired', reused: lease.reused, instance: lease.instance,
+        compaction: turn.compaction === true }));
       await turn.onPreparedSelected?.(lease.reused);
       // Lazy acquisition runs after the original compiler and limits checks.
       // A maintenance-page callback prevents the worker from closing the page;
@@ -44,10 +85,13 @@ export function installNativeManagedRetention(Worker, { unavailable, accepted, e
       completed = accepted(error);
       throw error;
     } finally {
-      await lease.finish({ completed, retain: turn.retainConversation === true,
+      const settlement = await lease.finish({ completed, retain: turn.retainConversation === true,
         connectorBound: turn.nativeConnector === true || turn.capabilities.localToolsEnabled === true });
+      if (settlement?.retained === true) owners.set(turn.conversationKey, store);
+      else if (owners.get(turn.conversationKey) === store) owners.delete(turn.conversationKey);
       console.info('[chatgpt-web] retained_page ' + JSON.stringify({ traceId: turn.traceId,
-        phase: 'released', reused: lease.reused, compaction: turn.compaction === true }));
+        phase: 'released', reused: lease.reused, retained: settlement?.retained === true,
+        compaction: turn.compaction === true }));
     }
   };
   Worker.prototype.close = function () {

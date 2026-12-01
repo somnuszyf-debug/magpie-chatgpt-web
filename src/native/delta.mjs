@@ -14,7 +14,7 @@ import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { turnIdentity } from './transcript.mjs';
 
-const VERSION = 1;
+const VERSION = 2;
 const MAX_ITEMS = 100_000;
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -50,11 +50,16 @@ export function alignedPrefix(saved, keys) {
   return saved.length;
 }
 
-export function planDelta({ items, saved, instructionsHash, generation }) {
+export function planDelta({ items, saved, instructionsHash, generation, instance }) {
   const keys = itemKeys(items);
   if (!keys) return { keys: null, start: 0, complete: false };
   if (!saved || saved.v !== VERSION || saved.instructionsHash !== instructionsHash
-    || (generation !== undefined && saved.generation !== generation)) {
+    || (generation !== undefined && saved.generation !== generation)
+    // A page instance is the only proof that the history it accepted earlier is
+    // still in front of the model. URL changes, idle retirement, a closed page
+    // and LRU eviction all produce a different instance; a missing one never
+    // licenses a partial payload.
+    || typeof instance !== 'string' || saved.instance !== instance) {
     return { keys, start: 0, complete: false };
   }
   const prefix = alignedPrefix(saved.sent, keys);
@@ -101,7 +106,7 @@ export async function nativeDeltaSwitch(home, env = process.env) {
 // `generation` identifies the daemon that owns the retained page (its loopback port is
 // allocated per start). A restart means the page, and the history it held, is gone, so
 // state written by an older generation must not license a delta submission.
-export async function createNativeDelta({ home, body, log = () => {}, enabled, generation } = {}) {
+export async function createNativeDelta({ home, body, log = () => {}, enabled, generation, conversation } = {}) {
   const off = { body, applied: false, saved: 0, sent: 0, commit() {}, tap: response => response };
   if (typeof home !== 'string' || !home) return off;
   const active = enabled === undefined ? await nativeDeltaSwitch(home) : enabled;
@@ -111,16 +116,40 @@ export async function createNativeDelta({ home, body, log = () => {}, enabled, g
   const instructionsHash = digest(typeof body.instructions === 'string' ? body.instructions : '');
   let saved;
   try { saved = await readState(home, identity.threadId); } catch (error) { log('native_delta_state_failed', error); return off; }
-  const plan = planDelta({ items: body.input, saved, instructionsHash, generation });
+  const inspect = async () => {
+    if (typeof conversation !== 'function') return null;
+    try { return await conversation(identity.threadId); }
+    catch (error) { log('native_delta_page_query_failed', error); return null; }
+  };
+  // The turn's final SSE frame can arrive just before the daemon releases its
+  // page lease, and an active entry is deliberately not inspectable. Retry
+  // briefly instead of recording a null instance that would disable delta for
+  // every later turn of this thread.
+  const settle = async () => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const info = await inspect();
+      if (info?.instance) return info;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return null;
+  };
+  // A first turn needs no proof: it must send everything anyway. Later turns ask
+  // the owning daemon which retained page (if any) this thread still has.
+  const page = saved ? await inspect() : null;
+  const plan = planDelta({ items: body.input, saved, instructionsHash, generation, instance: page?.instance });
   if (!plan.keys) return off;
   const body2 = { ...body, input: body.input.slice(plan.start) };
-  const record = { v: VERSION, threadId: identity.threadId, at: new Date().toISOString(),
-    instructionsHash, generation, sent: plan.keys };
   let committed = false;
   const commit = async () => {
     if (committed) return;
     committed = true;
     try {
+      // Refresh after the turn: a page can be replaced while the turn runs, and
+      // the next delta must describe the page that actually kept this history.
+      const current = await settle();
+      const record = { v: VERSION, threadId: identity.threadId, at: new Date().toISOString(),
+        instructionsHash, generation, instance: current?.instance ?? page?.instance ?? null,
+        urlHash: current?.urlHash ?? page?.urlHash ?? null, sent: plan.keys };
       await mkdir(join(home, 'delta-v1'), { recursive: true, mode: 0o700 });
       await writeFile(statePath(home, identity.threadId), JSON.stringify(record), { mode: 0o600 });
     } catch (error) { log('native_delta_commit_failed', error); }
