@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.24 — 2026-12-01
+
+- **The inspector resolves the key that owns a page.** A thread can be registered
+  under the pre-turn model-descriptor key and the retained page's config
+  namespace. The newest key is not necessarily the one holding the page, so the
+  inspector now skips page-less candidates instead of answering `retained:false`
+  and disabling delta. The key payload keeps `namespace` and drops model, effort
+  and family.
+
 ## 0.5.23 — 2026-12-01
 
 - **Only the retained-conversation key is registered.** `Di` is also called with

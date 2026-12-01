@@ -15,16 +15,12 @@ export function patchNativeConversationAffinity(source) {
   const affinityKey =
     'function Di(e,t){let n=ue(e);if(!n.threadId)return;let r=e._rawBody,'
     + 'magpieCompaction=ST(r?.input)===true,'
-    // `t` is normally the whole model descriptor, so hashing it would keep the
-    // key pinned to the picked model again. A string namespace (the execution
-    // key caller) stays as-is; otherwise use the stable account app name.
-    + 'magpieNamespace=typeof t==="string"?t:(e.chatgptWeb?.appName??"chatgpt-web"),'
-    + 'magpieKey=AT("sha256").update(JSON.stringify({namespace:magpieNamespace,'
+    // The retained page uses the stable kg(config) string; the model descriptor
+    // only appears on a pre-turn lookup. Drop model/effort/family from the
+    // payload so a mid-thread switch keeps the same conversation.
+    + 'magpieKey=AT("sha256").update(JSON.stringify({namespace:t,'
     + 'threadId:n.threadId,compaction:magpieCompaction})).digest("hex");'
-    // The execution-key caller passes a string config hash; registering that
-    // would create a second, page-less mapping for the same thread.
-    + 'if(typeof t!=="string")globalThis.__magpieConversationKey?.(magpieKey,n.threadId,magpieCompaction);'
-    + 'return magpieKey}';
+    + 'globalThis.__magpieConversationKey?.(magpieKey,n.threadId,magpieCompaction);return magpieKey}';
   const healthz =
     'if(w.method==="GET"&&C.pathname==="/healthz")return Response.json({status:"ok",'
     + 'service:"codex-chatgpt-web",version:yt,mode:e.mode,pid:process.pid,port:e.port,'

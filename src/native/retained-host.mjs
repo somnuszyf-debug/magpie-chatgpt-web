@@ -27,16 +27,25 @@ globalThis.__magpieConversationKey = (key, threadId, compaction) => {
 globalThis.__magpieConversationInfo = threadId => {
   if (typeof threadId !== 'string' || !UUID.test(threadId)) return { retained: false };
   const id = threadId.toLowerCase();
-  let chosen;
+  const candidates = [];
   for (const [key, value] of conversations) {
     if (value.threadId !== id || value.compaction) continue;
-    if (!chosen || value.at >= chosen.at) chosen = { key, at: value.at };
+    candidates.push({ key, at: value.at });
   }
-  if (!chosen) return { retained: false };
-  const page = owners.get(chosen.key)?.info?.(chosen.key) ?? null;
-  return page
-    ? { retained: true, conversationKey: chosen.key, instance: page.instance, urlHash: urlHash(page.url), idleAt: page.idleAt }
-    : { retained: false, conversationKey: chosen.key };
+  if (!candidates.length) return { retained: false };
+  candidates.sort((a, b) => b.at - a.at);
+  // The same thread can be registered under more than one key (the pre-turn
+  // model descriptor and the retained page's config namespace). Only the key
+  // that actually owns a live page is proof; skip page-less lookups instead of
+  // letting the newest one silently disable delta.
+  for (const candidate of candidates) {
+    const page = owners.get(candidate.key)?.info?.(candidate.key) ?? null;
+    if (page) {
+      return { retained: true, conversationKey: candidate.key, instance: page.instance,
+        urlHash: urlHash(page.url), idleAt: page.idleAt };
+    }
+  }
+  return { retained: false, conversationKey: candidates[0].key };
 };
 
 // A managed browser is not a Launcher. This adapter owns only pages it creates

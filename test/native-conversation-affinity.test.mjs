@@ -18,9 +18,8 @@ test('the conversation key is bound to the Codex thread, not the model or effort
   const source = patchNativeConversationAffinity(`const a=1;${key}${health}const b=2;`);
   assert.doesNotMatch(source, /modelId:e\.modelId/);
   assert.doesNotMatch(source, /reasoning:e\.options\.reasoning/);
-  assert.match(source, /namespace:magpieNamespace/);
+  assert.match(source, /namespace:t/);
   assert.match(source, /threadId:n\.threadId,compaction:magpieCompaction/);
-  assert.match(source, /if\(typeof t!=="string"\)globalThis\.__magpieConversationKey/);
   assert.match(source, /__magpieConversationKey/);
   assert.match(source, /C\.pathname==="\/magpie\/conversation"/);
   assert.match(source, /__magpieConversationInfo/);
