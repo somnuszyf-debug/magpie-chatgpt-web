@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.36 — 2026-12-01
+
+- **A manifest rebuild no longer requires a Platform sign-in.** Replacing the
+  frozen connector only needs the ChatGPT session, the existing tunnel and the
+  saved runtime key. The previous path re-ran the whole setup, opened
+  `platform.openai.com/settings/organization/tunnels` and waited five minutes
+  for a dashboard login whenever that session had expired, so the first turn
+  after an update timed out instead of answering. A rebuild now skips the
+  Platform steps when tunnel, key, workspace and account IDs are already
+  checkpointed, and only falls back to full provisioning when one is missing.
+
 ## 0.5.35 — 2026-12-01
 
 - **The rebuild now runs on the request path, not just on manual setup.**

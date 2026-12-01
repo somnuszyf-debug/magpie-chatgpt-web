@@ -519,6 +519,25 @@ test('a rebuild that died after deleting the connector does not keep serving the
   assert.equal(JSON.parse(await readFile(stateFile, 'utf8')).connectorId, undefined);
 });
 
+test('a manifest rebuild reuses the tunnel and never asks for platform sign-in again', async t => {
+  const { options, server, pages } = await fixture(t);
+  const first = await provision(options);
+  assert.ok(first.connectorId);
+  const state = JSON.parse(await readFile(options.stateFile, 'utf8'));
+  await writeFile(options.stateFile, `${JSON.stringify({ ...state, manifestFingerprint: '0'.repeat(64) }, null, 2)}\n`);
+  const navigations = server.navigation.length;
+  const keys = server.created.key;
+  const rebuilt = await provision(options);
+  assert.ok(rebuilt.connectorId && rebuilt.connectorId !== first.connectorId || server.deleted.length === 1);
+  assert.deepEqual(server.deleted, [first.connectorId]);
+  assert.equal(server.created.tunnel, 1, 'the tunnel is reused');
+  assert.equal(server.created.key, keys, 'the runtime key is reused');
+  const after = server.navigation.slice(navigations);
+  assert.ok(after.every(url => !url.includes('platform.openai.com')),
+    `a rebuild must not open the platform UI: ${after.join(', ')}`);
+  assert.ok(pages.every(page => page.closed));
+});
+
 const interruptions = [
   ['principals', 'organizationId'], ['tunnelList', 'workspaceId'],
   ['keyNavigation', 'tunnelId'], ['saveSecret', 'runtimeKey'],

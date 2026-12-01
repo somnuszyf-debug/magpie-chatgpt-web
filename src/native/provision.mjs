@@ -365,6 +365,12 @@ export async function provisionNativeHarness({
     // upgrade replaces the frozen connector.
     const fingerprint = nativeManifestFingerprint();
     const rebuild = state.manifestFingerprint !== fingerprint;
+    // Replacing a frozen connector needs only the ChatGPT side: the tunnel,
+    // runtime key and workspace are already provisioned and verified. Requiring
+    // a fresh platform.openai.com sign-in here blocked the first turn after an
+    // update for five minutes whenever that session had expired.
+    const chatOnly = rebuild && Boolean(state.tunnelId && state.runtimeKey && state.secretSaved
+      && state.accountId && state.organizationId && state.projectId && state.workspaceId);
     if (rebuild) {
       // Keep the doomed ID in the checkpoint so a crash between this point and
       // the DELETE is retried instead of leaking an orphan connector.
@@ -374,55 +380,57 @@ export async function provisionNativeHarness({
       delete state.permissionGranted;
       delete state.verified;
     }
-    stage = 'platformSignin';
-    const platform = await newPage();
-    const session = await capturePlatformSession(platform, { timeoutMs: uiTimeoutMs });
-    requireValue(!state.organizationId || state.organizationId === session.organizationId);
-    requireValue(!state.projectId || state.projectId === session.projectId);
-    Object.assign(state, { organizationId: session.organizationId, projectId: session.projectId });
-    await persist();
-
-    stage = 'verify';
-    const principals = await platformRequest(fetchWithSignal, session, '/v1/tunnels/principals');
-    requireValue(principals.organizations?.some(org => org.id === session.organizationId), 'tunnelPermission');
-    const workspace = state.workspaceId
-      ? principals.workspaces?.find(item => item.id === state.workspaceId)
-      : principals.workspaces?.find(item => item.is_default) ?? principals.workspaces?.[0];
-    requireValue(workspace?.id, 'tunnelPermission');
-    state.workspaceId = idOf(workspace.id, 'tunnelPermission');
-    await persist();
-    const tunnelName = connectorNameFor(profileId);
-    const tunnels = await platformRequest(fetchWithSignal, session, `/v1/tunnels?organization_id=${encodeURIComponent(session.organizationId)}`);
-    let tunnel = exactResource(entries(tunnels, 'tunnels'), tunnelName);
-    if (state.tunnelId) requireValue(tunnel?.id === state.tunnelId);
-    if (!tunnel) {
-      tunnel = await platformRequest(fetchWithSignal, session, '/v1/tunnels', 'POST', {
-        name: tunnelName, description: 'Magpie ChatGPT Web native tools',
-        organization_ids: [session.organizationId], workspace_ids: [state.workspaceId],
-      });
-    }
-    requireValue(TUNNEL_ID.test(tunnel?.id));
-    state.tunnelId = tunnel.id;
-    await persist();
-
-    stage = 'keyUi';
-    signal?.throwIfAborted();
-    if (!state.runtimeKey) {
-      await createRuntimeKeyViaUi(platform, {
-        ...session, name: `Codex Magpie tunnel ${profileId.slice(0, 8)}`, timeoutMs: uiTimeoutMs,
-        onKey: async key => {
-          state.runtimeKey = key;
-          state.secretSaved = false;
-          await persist();
-          await saveSecret(Buffer.from(key, 'utf8'));
-          state.secretSaved = true;
-          await persist();
-        },
-      });
-    } else if (!state.secretSaved) {
-      await saveSecret(Buffer.from(state.runtimeKey, 'utf8'));
-      state.secretSaved = true;
+    if (!chatOnly) {
+      stage = 'platformSignin';
+      const platform = await newPage();
+      const session = await capturePlatformSession(platform, { timeoutMs: uiTimeoutMs });
+      requireValue(!state.organizationId || state.organizationId === session.organizationId);
+      requireValue(!state.projectId || state.projectId === session.projectId);
+      Object.assign(state, { organizationId: session.organizationId, projectId: session.projectId });
       await persist();
+
+      stage = 'verify';
+      const principals = await platformRequest(fetchWithSignal, session, '/v1/tunnels/principals');
+      requireValue(principals.organizations?.some(org => org.id === session.organizationId), 'tunnelPermission');
+      const workspace = state.workspaceId
+        ? principals.workspaces?.find(item => item.id === state.workspaceId)
+        : principals.workspaces?.find(item => item.is_default) ?? principals.workspaces?.[0];
+      requireValue(workspace?.id, 'tunnelPermission');
+      state.workspaceId = idOf(workspace.id, 'tunnelPermission');
+      await persist();
+      const tunnelName = connectorNameFor(profileId);
+      const tunnels = await platformRequest(fetchWithSignal, session, `/v1/tunnels?organization_id=${encodeURIComponent(session.organizationId)}`);
+      let tunnel = exactResource(entries(tunnels, 'tunnels'), tunnelName);
+      if (state.tunnelId) requireValue(tunnel?.id === state.tunnelId);
+      if (!tunnel) {
+        tunnel = await platformRequest(fetchWithSignal, session, '/v1/tunnels', 'POST', {
+          name: tunnelName, description: 'Magpie ChatGPT Web native tools',
+          organization_ids: [session.organizationId], workspace_ids: [state.workspaceId],
+        });
+      }
+      requireValue(TUNNEL_ID.test(tunnel?.id));
+      state.tunnelId = tunnel.id;
+      await persist();
+
+      stage = 'keyUi';
+      signal?.throwIfAborted();
+      if (!state.runtimeKey) {
+        await createRuntimeKeyViaUi(platform, {
+          ...session, name: `Codex Magpie tunnel ${profileId.slice(0, 8)}`, timeoutMs: uiTimeoutMs,
+          onKey: async key => {
+            state.runtimeKey = key;
+            state.secretSaved = false;
+            await persist();
+            await saveSecret(Buffer.from(key, 'utf8'));
+            state.secretSaved = true;
+            await persist();
+          },
+        });
+      } else if (!state.secretSaved) {
+        await saveSecret(Buffer.from(state.runtimeKey, 'utf8'));
+        state.secretSaved = true;
+        await persist();
+      }
     }
 
     stage = 'connectorCreate';
