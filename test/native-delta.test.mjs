@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir as makeDir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { alignedPrefix, createNativeDelta, itemKeys, planDelta } from '../src/native/delta.mjs';
+import { alignedPrefix, createNativeDelta, itemKeys, nativeDeltaSwitch, planDelta } from '../src/native/delta.mjs';
 
 const message = (id, text) => ({ id, type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 const sse = event => new Response(
@@ -42,6 +42,25 @@ test('delta is off unless asked for, and off without an account home', async () 
   const body = { input: [message('1', 'a')] };
   assert.equal((await createNativeDelta({ home: 'x', body, enabled: false })).applied, false);
   assert.equal((await createNativeDelta({ home: '', body, enabled: true })).applied, false);
+});
+
+test('the enabled marker turns delta on without restarting Magpie', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'native-delta-flag-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  assert.equal(await nativeDeltaSwitch(home, {}), null);
+  await makeDir(join(home, 'delta-v1'), { recursive: true });
+  await writeFile(join(home, 'delta-v1', 'enabled'), '');
+  assert.equal(await nativeDeltaSwitch(home, {}), 'file');
+  assert.equal(await nativeDeltaSwitch(home, { MAGPIE_NATIVE_DELTA: '1' }), 'env');
+  const threadId = randomUUID();
+  const body = { instructions: 's', input: [message('1', 'a')],
+    client_metadata: { 'x-codex-turn-metadata': { thread_id: threadId } } };
+  const plan = await createNativeDelta({ home, body });
+  assert.equal(plan.applied, false, 'first turn sends everything but still records the prefix');
+  await plan.commit();
+  const second = await createNativeDelta({ home,
+    body: { ...body, input: [message('1', 'a'), message('2', 'b')] } });
+  assert.deepEqual(second.body.input.map(item => item.id), ['2']);
 });
 
 test('a second turn sends only the new items, committed after the page completes', async t => {

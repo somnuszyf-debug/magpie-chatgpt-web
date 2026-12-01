@@ -47,6 +47,13 @@ count (164,914 characters passed while 69,939 characters failed).
 - Archive and delta failures are also written to `app.log` through `console.warn` (the app-log API
   is not always present), so a silent archive failure is visible instead of swallowed.
 
+## 0.5.18 — 2026-12-01
+
+- **Delta can be switched on without restarting Magpie.** Restarting the Magpie process also cuts
+  every live turn on this gateway, so `delta-v1/enabled` inside the account home is a second
+  switch: create the file to enable incremental submission, delete it to go back to full
+  submissions. `MAGPIE_NATIVE_DELTA=1` still works and is checked first.
+
 ## 0.5.15 — 2026-11-30
 
 Fork release. Restores the plugin after 0.5.14 shipped a UTF-8 byte order mark.

@@ -10,7 +10,7 @@
 // divergent prefix (compaction, a new chat, a lost page) it falls back to the full
 // payload and clears its own state, so drift degrades instead of corrupting context.
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { turnIdentity } from './transcript.mjs';
 
@@ -81,12 +81,27 @@ export function deltaEnabled(env = process.env) {
   return /^(?:1|true|on|yes)$/i.test(String(env.MAGPIE_NATIVE_DELTA ?? ''));
 }
 
+// Two switches because a Magpie restart cuts every live turn (this gateway also
+// serves the agent itself): the environment variable is for a planned restart,
+// and `<home>/delta-v1/enabled` can be created or removed while the plugin host
+// keeps running, since the account home is read on every turn.
+export async function nativeDeltaSwitch(home, env = process.env) {
+  if (deltaEnabled(env)) return 'env';
+  if (typeof home !== 'string' || !home) return null;
+  try {
+    await access(join(home, 'delta-v1', 'enabled'));
+    return 'file';
+  } catch { return null; }
+}
+
 // One plan per turn. `tap` must wrap the upstream SSE response: the new prefix is
 // committed only after the page reports a completed turn, so a failed or retried
 // turn re-sends exactly what it sent before.
-export async function createNativeDelta({ home, body, log = () => {}, enabled = deltaEnabled() } = {}) {
+export async function createNativeDelta({ home, body, log = () => {}, enabled } = {}) {
   const off = { body, applied: false, saved: 0, sent: 0, commit() {}, tap: response => response };
-  if (!enabled || typeof home !== 'string' || !home) return off;
+  if (typeof home !== 'string' || !home) return off;
+  const active = enabled === undefined ? await nativeDeltaSwitch(home) : enabled;
+  if (!active) return off;
   const identity = turnIdentity(body);
   if (!identity || !Array.isArray(body?.input) || !body.input.length) return off;
   const instructionsHash = digest(typeof body.instructions === 'string' ? body.instructions : '');
