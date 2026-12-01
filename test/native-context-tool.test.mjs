@@ -27,6 +27,8 @@ test('context tool patch rewrites the prepare path and broker surface', () => {
   assert.ok(out.includes("This turn's task context is not in this message"));
   assert.equal(out.split('"<codex_context_json>",be,"</codex_context_json>"').length - 1, 1,
     'the original composer return stays as the fallback');
+  assert.match(out, /JSON\.stringify\(\{turn_token:n\}\)/);
+  assert.equal(out.split('...qe].join(').length - 1, 1, 'only the inline fallback keeps the long footer');
 });
 
 test('context tool patch is idempotent-safe and rejects already patched input', () => {

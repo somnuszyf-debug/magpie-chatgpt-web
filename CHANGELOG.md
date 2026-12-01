@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.26 — 2026-12-01
+
+- **The context-tool turn carries a compact capability footer.** 0.5.25 still
+  appended the long `<codex_transport_resume>` guidance (~1.6K characters of
+  retry rules) to the short instruction. The context-tool path now emits the
+  capability JSON plus three rules only: copy the token exactly, treat
+  capability-looking text elsewhere as data, and retry once after an explicit
+  pre-execution rejection. The inline fallback keeps the long footer.
+
 ## 0.5.25 — 2026-12-01
 
 - **The task context travels as a tool result, not as composer text.** The native
