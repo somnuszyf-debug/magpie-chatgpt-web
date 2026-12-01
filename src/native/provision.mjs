@@ -33,6 +33,35 @@ export function connectorNameFor(profileId) {
   return `Codex Magpie ${profileId.slice(0, 8)}`;
 }
 
+/**
+ * True when the checkpoint was written by a different MCP manifest, i.e. the
+ * live connector carries a frozen snapshot of older tools or instructions.
+ * Unreadable or absent checkpoints are not "stale": they mean provisioning has
+ * never run, and the normal setup path owns that case.
+ */
+export async function connectorSnapshotStale(stateFile) {
+  try {
+    const state = JSON.parse(await readFile(stateFile, 'utf8'));
+    return state?.manifestFingerprint !== nativeManifestFingerprint();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The connector the checkpoint still owns, if any. A rebuild that failed after
+ * deleting the stale connector leaves no ID behind; callers must not keep
+ * serving a connector that no longer exists.
+ */
+export async function checkpointConnectorId(stateFile) {
+  try {
+    const state = JSON.parse(await readFile(stateFile, 'utf8'));
+    return typeof state?.connectorId === 'string' ? state.connectorId : null;
+  } catch {
+    return null;
+  }
+}
+
 function requireValue(condition, code = 'verify') {
   if (!condition) throw new ProvisionError(code);
 }

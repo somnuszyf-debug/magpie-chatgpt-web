@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.35 — 2026-12-01
+
+- **The rebuild now runs on the request path, not just on manual setup.**
+  0.5.34 only refreshed a stale connector when provisioning was already
+  running, so an installed plugin kept answering with the old persona until the
+  user re-ran setup. `ensureNative` now compares the checkpoint fingerprint
+  before the healthy-daemon shortcut and rebuilds on the first turn after an
+  update.
+- **A failed rebuild no longer strands the account.** When the stale connector
+  still exists, the error is logged (`native_connector_rebuild_failed`) and the
+  saved state keeps serving, so a transient platform failure does not take a
+  working account offline. When the rebuild died after the DELETE, no connector
+  remains; the error is surfaced instead of pointing later turns at a dead ID.
+
 ## 0.5.34 — 2026-12-01
 
 - **Connector snapshots are rebuilt when the MCP manifest moves.** ChatGPT

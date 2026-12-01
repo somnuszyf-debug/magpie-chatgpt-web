@@ -8,7 +8,7 @@ import { inspect } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import {
   provision, provisionNativeHarness, connectorNameFor, ProvisionError,
-  capturePlatformSession, createRuntimeKeyViaUi,
+  capturePlatformSession, createRuntimeKeyViaUi, connectorSnapshotStale,
 } from '../src/native/provision.mjs';
 import { ensureNative, stopNative } from '../src/native/index.mjs';
 import { runNativeSetup, readSetupStatus } from '../src/native/setup.mjs';
@@ -458,6 +458,67 @@ test('setup → ensureNative → real provisioner aborts after durable key; expl
   assert.deepEqual(server.created, { tunnel: 1, key: 1, connector: 1, link: 1, permission: 1 });
 });
 
+test('a saved account whose connector snapshot moved is rebuilt on the next ensureNative', async t => {
+  const { options, server } = await fixture(t);
+  const root = dirname(options.stateFile);
+  const home = join(root, 'accounts', PROFILE);
+  const account = { profile: PROFILE, chromeExecutablePath: 'fixture',
+    context: { ...options.context, storageState: async () => ({ cookies: [], origins: [] }) } };
+  const runtime = () => ({ health: async () => true, start: async credentials => { server.hooks.push(credentials); }, stop: async () => {} });
+  const run = extra => ensureNative(account, {
+    root, install: async () => ({}), createDaemon: runtime,
+    provision: (context, settings) => provision({ ...options, ...settings, context }), ...extra,
+  });
+  t.after(stopNative);
+  await run();
+  const checkpoint = JSON.parse(await readFile(join(home, 'provision.json'), 'utf8'));
+  await writeFile(join(home, 'provision.json'), `${JSON.stringify({ ...checkpoint, manifestFingerprint: 'f'.repeat(64) }, null, 2)}\n`);
+  await run();
+  assert.deepEqual(server.deleted, ['connector-one']);
+  assert.equal(server.created.connector, 2);
+  assert.equal(JSON.parse(await readFile(join(home, 'provision.json'), 'utf8')).manifestFingerprint, checkpoint.manifestFingerprint);
+});
+
+test('a failed rebuild keeps the saved account serving', async t => {
+  const { options, server } = await fixture(t);
+  const root = dirname(options.stateFile);
+  const home = join(root, 'accounts', PROFILE);
+  const account = { profile: PROFILE, chromeExecutablePath: 'fixture',
+    context: { ...options.context, storageState: async () => ({ cookies: [], origins: [] }) } };
+  const runtime = () => ({ health: async () => true, start: async credentials => { server.hooks.push(credentials); }, stop: async () => {} });
+  t.after(stopNative);
+  await ensureNative(account, { root, install: async () => ({}), createDaemon: runtime,
+    provision: (context, settings) => provision({ ...options, ...settings, context }) });
+  const checkpoint = JSON.parse(await readFile(join(home, 'provision.json'), 'utf8'));
+  await writeFile(join(home, 'provision.json'), `${JSON.stringify({ ...checkpoint, manifestFingerprint: '0'.repeat(64) }, null, 2)}\n`);
+  const daemon = await ensureNative(account, { root, install: async () => ({}), createDaemon: runtime,
+    provision: async () => { throw new Error('boom'); } });
+  assert.ok(daemon, 'the account stays usable');
+  assert.equal(JSON.parse(await readFile(join(home, 'provision.json'), 'utf8')).manifestFingerprint, '0'.repeat(64));
+});
+
+test('a rebuild that died after deleting the connector does not keep serving the dead id', async t => {
+  const { options, server } = await fixture(t);
+  const root = dirname(options.stateFile);
+  const home = join(root, 'accounts', PROFILE);
+  const account = { profile: PROFILE, chromeExecutablePath: 'fixture',
+    context: { ...options.context, storageState: async () => ({ cookies: [], origins: [] }) } };
+  const runtime = () => ({ health: async () => true, start: async credentials => { server.hooks.push(credentials); }, stop: async () => {} });
+  t.after(stopNative);
+  await ensureNative(account, { root, install: async () => ({}), createDaemon: runtime,
+    provision: (context, settings) => provision({ ...options, ...settings, context }) });
+  const stateFile = join(home, 'provision.json');
+  const checkpoint = JSON.parse(await readFile(stateFile, 'utf8'));
+  await writeFile(stateFile, `${JSON.stringify({ ...checkpoint, manifestFingerprint: '0'.repeat(64) }, null, 2)}\n`);
+  await assert.rejects(ensureNative(account, { root, install: async () => ({}), createDaemon: runtime,
+    provision: async () => {
+      const doomed = JSON.parse(await readFile(stateFile, 'utf8'));
+      await writeFile(stateFile, `${JSON.stringify({ ...doomed, staleConnectorId: doomed.connectorId, connectorId: undefined }, null, 2)}\n`);
+      throw new Error('boom');
+    } }));
+  assert.equal(JSON.parse(await readFile(stateFile, 'utf8')).connectorId, undefined);
+});
+
 const interruptions = [
   ['principals', 'organizationId'], ['tunnelList', 'workspaceId'],
   ['keyNavigation', 'tunnelId'], ['saveSecret', 'runtimeKey'],
@@ -585,6 +646,18 @@ test('a pending create from an older manifest is replaced, not adopted', async t
   assert.equal(after.connectorCreatePending, undefined);
   assert.equal(after.connectorCreateFingerprint, undefined);
   assert.equal(after.verified, true);
+});
+
+test('snapshot staleness is read-only and tolerates a missing checkpoint', async t => {
+  const { options, state } = await fixture(t);
+  assert.equal(await connectorSnapshotStale(options.stateFile), false);
+  await provision(options);
+  assert.equal(await connectorSnapshotStale(options.stateFile), false);
+  const checkpoint = await state();
+  await writeFile(options.stateFile, `${JSON.stringify({ ...checkpoint, manifestFingerprint: 'e'.repeat(64) }, null, 2)}\n`);
+  assert.equal(await connectorSnapshotStale(options.stateFile), true);
+  await writeFile(options.stateFile, 'not json');
+  assert.equal(await connectorSnapshotStale(options.stateFile), false);
 });
 
 test('a failed connector listing other than 404 does not permit blind creation', async t => {

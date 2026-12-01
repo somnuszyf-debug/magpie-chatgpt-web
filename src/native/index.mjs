@@ -39,8 +39,17 @@ export function ensureNative(account, options = {}) {
     existing?.configure?.(settings, capabilities);
     if (options.catalogOnly) return { capabilities: (existing?.config ? existing.descriptor().capabilities : undefined) ?? { ...capabilities, ...settings } };
     if (existing && options.continuityPeers) await existing.configureContinuity?.(options.continuityPeers);
+    // A saved connector whose manifest fingerprint moved still answers, but
+    // with the tools and persona frozen at its creation. Detect it before the
+    // healthy-daemon shortcut so an update takes effect without a manual step.
+    let rebuild = false;
+    if (saved) {
+      const { connectorSnapshotStale } = await import('./provision.mjs');
+      rebuild = await connectorSnapshotStale(join(home, 'provision.json'));
+      if (rebuild) options.onStage?.('verify');
+    }
     const endpoint = browserEndpoint(account.context);
-    if (existing && !options.provision && existing.browserEndpoint === endpoint && await existing.health()) return existing;
+    if (existing && !options.provision && !rebuild && existing.browserEndpoint === endpoint && await existing.health()) return existing;
     if (existing) { await existing.stop(); accounts.delete(home); }
     options.onStage?.('install');
     const installed = await (options.install ?? ensureRuntime)({ root });
@@ -62,15 +71,31 @@ export function ensureNative(account, options = {}) {
     try {
       options.signal?.throwIfAborted();
       let result = saved;
-      if (!saved || options.provision) {
+      // A failed rebuild must not take a working account offline.
+      if (!saved || options.provision || rebuild) {
         options.onStage?.('verify');
         const provision = options.provision ?? (async (context, settings) => {
           const module = await import('./provision.mjs');
           return module.provision({ context, ...settings });
         });
-        result = await provision(account.context, { profileId: profile, stateFile: join(home, 'provision.json'), signal: options.signal,
+        const run = () => provision(account.context, { profileId: profile, stateFile: join(home, 'provision.json'), signal: options.signal,
           saveSecret: bytes => writePrivate(join(home, 'runtime.key'), bytes),
           ensureTunnelRunning: credentials => { options.signal?.throwIfAborted(); return daemon.start(credentials); } });
+        if (!rebuild) result = await run();
+        else {
+          try { result = await run(); }
+          catch (error) {
+            options.signal?.throwIfAborted();
+            const { checkpointConnectorId } = await import('./provision.mjs');
+            const live = await checkpointConnectorId(join(home, 'provision.json'));
+            // Keep the account usable only when the old connector still
+            // exists. A rebuild that died after deleting it must surface the
+            // error so the next turn provisions instead of calling a dead ID.
+            if (!live) throw error;
+            console.warn('native_connector_rebuild_failed');
+            result = saved;
+          }
+        }
       }
       options.signal?.throwIfAborted();
       options.onStage?.('startup');
