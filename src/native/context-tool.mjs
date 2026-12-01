@@ -26,9 +26,12 @@ export function patchNativeContextTool(source) {
   const description = 'Invoke an exact wire_name returned by codex_tool_inventory. The outer Codex runtime performs the call, approvals, and UI lifecycle.';
   const mcpServer = 'new Nv({name:t==="safe"?"codex-safe":"codex-native",version:yt},t==="safe"?{instructions:Bv}:void 0)';
   const callSchema = 'inputSchema:{...Qr(t),wire_name:de.string().min(1).max(1000)';
+  const baselineIdentity = 'async captureSubmissionBaseline(e,t,n=[],r){if(r!==void 0&&(!/^turn_[A-Za-z0-9_-]{32}$/.test(r)||!t?.includes(r)))throw Error("ChatGPT submission identity does not match its prepared prompt");';
+  const userIdentity = 'async userMessageMatchesSubmission(e,t,n,r){return await this.withExpandedUserMessage(e,async(o)=>{if(r!==void 0)return';
   for (const [name, anchor] of [['prepare return', prepare], ['broker whitelist', whitelist],
     ['compaction handoff', handoff], ['tool dispatch', caller], ['tool description', description],
-    ['mcp server', mcpServer], ['call schema', callSchema]]) {
+    ['mcp server', mcpServer], ['call schema', callSchema],
+    ['baseline identity', baselineIdentity], ['user identity', userIdentity]]) {
     if (source.split(anchor).length !== 2) throw new Error(`Native context tool anchor mismatch: ${name}`);
   }
   const replacement = 'let be=ou(JSON.stringify({version:3,system:d,messages:D}));'
@@ -61,6 +64,11 @@ export function patchNativeContextTool(source) {
     + 't==="safe"?{instructions:Bv}:{instructions:magpieNativeInstructions()})');
   result = result.replace(callSchema, () => 'inputSchema:{...Qr(t),'
     + '...(t==="safe"?{}:{turn_token:$v.optional()}),wire_name:de.string().min(1).max(1000)');
+  result = result.replace(baselineIdentity, () => 'async captureSubmissionBaseline(e,t,n=[],r){'
+    + 'if(r!==void 0&&(!/^turn_[A-Za-z0-9_-]{32}$/.test(r)||(!magpieContextToolEnabled()&&!t?.includes(r))))'
+    + 'throw Error("ChatGPT submission identity does not match its prepared prompt");');
+  result = result.replace(userIdentity, () => 'async userMessageMatchesSubmission(e,t,n,r){'
+    + 'return await this.withExpandedUserMessage(e,async(o)=>{if(r!==void 0&&!magpieContextToolEnabled())return');
   return result + '\n'
     + 'var __magpieTurnContexts=new Map;'
     + 'function magpieContextToolEnabled(){var v=String(process.env.MAGPIE_CONTEXT_TOOL??"").trim().toLowerCase();'

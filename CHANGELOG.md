@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.28 — 2026-12-01
+
+- **The submission check accepts a plain turn.** The pinned runtime proves the
+  submitted message is the prepared one by requiring the `turn_…` token inside
+  the user bubble. A plain composer has no token there, so both
+  `captureSubmissionBaseline` and `userMessageMatchesSubmission` now fall back
+  to the existing text-equivalence check when the context tool is enabled. The
+  token format is still validated; only the "token must appear in the chat
+  text" rule is relaxed.
+
 ## 0.5.27 — 2026-12-01
 
 - **The browser composer carries the user's words and nothing else.** DevSpace

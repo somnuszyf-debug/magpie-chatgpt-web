@@ -14,6 +14,8 @@ const anchors = [
   'Invoke an exact wire_name returned by codex_tool_inventory. The outer Codex runtime performs the call, approvals, and UI lifecycle.',
   'new Nv({name:t==="safe"?"codex-safe":"codex-native",version:yt},t==="safe"?{instructions:Bv}:void 0)',
   'inputSchema:{...Qr(t),wire_name:de.string().min(1).max(1000)',
+  'async captureSubmissionBaseline(e,t,n=[],r){if(r!==void 0&&(!/^turn_[A-Za-z0-9_-]{32}$/.test(r)||!t?.includes(r)))throw Error("ChatGPT submission identity does not match its prepared prompt");',
+  'async userMessageMatchesSubmission(e,t,n,r){return await this.withExpandedUserMessage(e,async(o)=>{if(r!==void 0)return',
 ];
 
 function synthetic() {
@@ -35,6 +37,8 @@ test('context tool patch rewrites the prepare path and broker surface', () => {
   assert.match(out, /magpieNativeInstructions\(\)/);
   assert.match(out, /turn_token:\$v\.optional\(\)/);
   assert.match(out, /call codex_tool_call with wire_name \\"codex\.control\.context_open\\"/);
+  assert.match(out, /!magpieContextToolEnabled\(\)&&!t\?\.includes\(r\)/);
+  assert.match(out, /if\(r!==void 0&&!magpieContextToolEnabled\(\)\)return/);
 });
 
 test('context tool patch is idempotent-safe and rejects already patched input', () => {
