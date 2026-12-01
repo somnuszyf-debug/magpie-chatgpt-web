@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.23 — 2026-12-01
+
+- **Only the retained-conversation key is registered.** `Di` is also called with
+  a string execution namespace; registering that call produced a second,
+  page-less thread mapping that could win the inspector query and silently
+  disable delta. String-namespace calls no longer register.
+
 ## 0.5.22 — 2026-12-01
 
 - **A paused thread keeps its page.** Managed retention used the registry's

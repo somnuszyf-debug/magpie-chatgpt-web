@@ -21,7 +21,10 @@ export function patchNativeConversationAffinity(source) {
     + 'magpieNamespace=typeof t==="string"?t:(e.chatgptWeb?.appName??"chatgpt-web"),'
     + 'magpieKey=AT("sha256").update(JSON.stringify({namespace:magpieNamespace,'
     + 'threadId:n.threadId,compaction:magpieCompaction})).digest("hex");'
-    + 'globalThis.__magpieConversationKey?.(magpieKey,n.threadId,magpieCompaction);return magpieKey}';
+    // The execution-key caller passes a string config hash; registering that
+    // would create a second, page-less mapping for the same thread.
+    + 'if(typeof t!=="string")globalThis.__magpieConversationKey?.(magpieKey,n.threadId,magpieCompaction);'
+    + 'return magpieKey}';
   const healthz =
     'if(w.method==="GET"&&C.pathname==="/healthz")return Response.json({status:"ok",'
     + 'service:"codex-chatgpt-web",version:yt,mode:e.mode,pid:process.pid,port:e.port,'

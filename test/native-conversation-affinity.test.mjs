@@ -20,6 +20,7 @@ test('the conversation key is bound to the Codex thread, not the model or effort
   assert.doesNotMatch(source, /reasoning:e\.options\.reasoning/);
   assert.match(source, /namespace:magpieNamespace/);
   assert.match(source, /threadId:n\.threadId,compaction:magpieCompaction/);
+  assert.match(source, /if\(typeof t!=="string"\)globalThis\.__magpieConversationKey/);
   assert.match(source, /__magpieConversationKey/);
   assert.match(source, /C\.pathname==="\/magpie\/conversation"/);
   assert.match(source, /__magpieConversationInfo/);
