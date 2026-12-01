@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.33 — 2026-12-01
+
+- **The Codex persona now travels with the connector, not just with
+  `open_workspace`.** A short greeting ("在吗？") never triggers a tool call, so
+  the model answered like plain ChatGPT. The MCP server instructions now start
+  with the first 6,000 characters of `~/.codex/AGENTS.md` (identity, tone,
+  language and greeting contract), followed by the DevSpace workspace flow.
+  `open_workspace` still returns the project AGENTS.md chain and lists the full
+  global file in `available_agents_files` for on-demand reading.
+
 ## 0.5.32 — 2026-12-01
 
 - **The ChatGPT side is now DevSpace-shaped: `open_workspace` + `read`, no

@@ -110,8 +110,10 @@ test('open_workspace returns the DevSpace card and read serves context and files
   await mkdir(join(home, '.codex', 'skills', 'demo-skill'), { recursive: true });
   await writeFile(join(home, '.codex', 'skills', 'demo-skill', 'SKILL.md'),
     '---\nname: demo-skill\ndescription: A demo skill.\n---\n# Demo\n');
+  await writeFile(join(home, '.codex', 'AGENTS.md'), 'You are 海鸥. Greeting: 海鸥在线。\n');
 
-  const processLike = { env: { USERPROFILE: home, HOME: home }, cwd: () => root };
+  const processLike = { env: { USERPROFILE: home, HOME: home }, cwd: () => root,
+    getBuiltinModule: process.getBuiltinModule.bind(process) };
   const api = helperApi(patchNativeContextTool(synthetic()), processLike);
   const context = JSON.stringify({ version: 3, system: 'SYS', messages: [
     { role: 'user', content: [{ type: 'input_text',
@@ -126,9 +128,13 @@ test('open_workspace returns the DevSpace card and read serves context and files
   assert.equal(card.root, root);
   assert.equal(card.mode, 'checkout');
   assert.deepEqual(card.agents_files.map(file => file.path), [join(root, 'AGENTS.md'), join(root, 'sub', 'AGENTS.md')]);
-  assert.deepEqual(card.available_agents_files.map(file => file.path), [join(root, 'other', 'AGENTS.md')]);
+  assert.deepEqual(card.available_agents_files.map(file => file.path),
+    [join(home, '.codex', 'AGENTS.md'), join(root, 'other', 'AGENTS.md')]);
   assert.deepEqual(card.skills, [{ name: 'demo-skill', description: 'A demo skill.', path: join(home, '.codex', 'skills', 'demo-skill', 'SKILL.md') }]);
   assert.match(card.instruction, /Keep reusing it while working/);
+  assert.match(api.instructions(), /Global Codex home instructions/);
+  assert.match(api.instructions(), /You are 海鸥/);
+  assert.match(api.instructions(), /Call open_workspace/);
 
   assert.equal((await api.readWorkspace('turn_ws', card.workspace_id, 'codex://system', 0, 10)).text, 'SYS');
   assert.match((await api.readWorkspace('turn_ws', card.workspace_id, 'codex://messages', 0, 4_000)).text, /hello/);
