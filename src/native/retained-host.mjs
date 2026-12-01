@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 
 const HASH = /^[a-f0-9]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const MANAGED_RETENTION_IDLE_MS = 24 * 60 * 60 * 1000;
 // Local daemon index. It is process-local on purpose: a restarted daemon has no
 // pages, so it must not answer with an instance the side-car could trust.
 const owners = new Map();
@@ -50,7 +51,11 @@ export function installNativeManagedRetention(Worker, { unavailable, accepted, e
   if (Worker.prototype.supportsNativeManagedRetention) throw new Error('Managed retention already installed');
   const registry = worker => {
     let value = registries.get(worker);
-    if (!value) { value = new NativeRetainedPages({ unavailable }); registries.set(worker, value); }
+    // A Codex thread can pause for hours and still expect the same Web
+    // conversation. The 8-page cap (LRU) is the real resource bound; the
+    // registry default's five-minute idle window would replace the page — and
+    // with a temporary chat, its history — far too easily.
+    if (!value) { value = new NativeRetainedPages({ unavailable, idleMs: MANAGED_RETENTION_IDLE_MS }); registries.set(worker, value); }
     return value;
   };
   Worker.prototype.supportsNativeManagedRetention = function () {

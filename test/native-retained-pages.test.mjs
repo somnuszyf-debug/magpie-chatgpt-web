@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { NativeRetainedPages } from '../src/native/retained-pages.mjs';
+import { MANAGED_RETENTION_IDLE_MS } from '../src/native/retained-host.mjs';
 
 const key = 'a'.repeat(64);
 const otherKey = 'b'.repeat(64);
@@ -48,6 +49,10 @@ async function seed(registry, page = new FakePage(), options = {}) {
   return { lease, page };
 }
 const neverCreate = () => { assert.fail('Must not discover or create a replacement page'); };
+
+test('managed retention keeps a thread page for a day instead of five minutes', () => {
+  assert.equal(MANAGED_RETENTION_IDLE_MS, 24 * 60 * 60 * 1000);
+});
 
 test('lazy exact handle ownership, one factory, explicit resume and appName snapshot', async () => {
   const registry = new NativeRetainedPages();

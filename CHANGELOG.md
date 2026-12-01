@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.22 — 2026-12-01
+
+- **A paused thread keeps its page.** Managed retention used the registry's
+  five-minute idle window, so a Codex thread resumed after a normal break opened
+  a new Web conversation (and, with temporary chats, lost its browser history).
+  The idle window is now 24 hours; the 8-page LRU cap remains the resource bound.
+
 ## 0.5.21 — 2026-12-01
 
 - **One Codex thread = one Web conversation.** The pinned runtime hashed the
