@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { imageExtension, readGeneratedImages, selectImageTool, IMAGE_MODEL } from '../backend/site-adapter/images.mjs';
 import { describeCatalogue } from '../src/models.mjs';
 
-test('image workflow is exposed only when the account catalogue declares image generation', () => {
-  assert.equal(describeCatalogue({ models: [{ slug: 'auto', title: 'Auto' }] })[IMAGE_MODEL], undefined);
+test('image workflow is exposed for signed-in accounts and reports a missing composer tool at turn time', () => {
+  const always = describeCatalogue({ models: [{ slug: 'auto', title: 'Auto' }] })[IMAGE_MODEL];
+  assert.ok(always);
   const model = describeCatalogue({ models: [{ slug: 'auto', title: 'Auto', enabled_tools: ['image_gen_tool_enabled'] }] })[IMAGE_MODEL];
   assert.ok(model);
   assert.match(model.name, /local image file/);

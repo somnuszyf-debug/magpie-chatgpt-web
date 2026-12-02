@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.42 — 2026-12-02
+
+- **Image generation is reachable without native relay support.** ChatGPT's
+  native web reply can contain a generated image, but the native bridge only
+  forwards text, so the picture never reached Codex. The dedicated
+  `chatgpt-image` route already drives the composer's "Create image" tool,
+  writes the returned blob under the Magpie artifact root and answers with a
+  local image path. It was only registered when `/backend-api/models` repeated
+  `image_gen_tool_enabled`, which this account does not do even though the
+  composer offers image creation. The route is now always exposed for signed-in
+  accounts; if the menu entry is missing, the turn fails with the existing
+  `model-not-offered` error instead of the model being invisible.
+
 ## 0.5.41 — 2026-12-02
 
 - **The published install command points at the current release.** README still

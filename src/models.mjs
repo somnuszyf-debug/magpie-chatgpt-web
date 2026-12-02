@@ -38,7 +38,11 @@ export function describeCatalogue(catalogue, table = compatibilityTable) {
     result[slug].capabilities.reasoning = true;
     result[slug].variants = workVariants;
   }
-  if (models.some(model => model.enabled_tools?.includes('image_gen_tool_enabled'))) result[IMAGE_MODEL] = {
+  // The composer's "Create image" tool is what the image route actually drives;
+  // /backend-api/models does not reliably repeat image_gen_tool_enabled for
+  // every account that has it. Expose the route for signed-in accounts and let
+  // selectImageTool() report model-not-offered when the menu entry is absent.
+  result[IMAGE_MODEL] = {
     name: 'ChatGPT Images (saved chat - local image file)', api: { id: IMAGE_MODEL }, limit: { context: 8000, output: 4096 },
     prefer_websockets: false,
     capabilities: { reasoning: false, toolcall: false, attachment: false, temperature: false, input: { text: true, image: false }, output: { text: true } },
