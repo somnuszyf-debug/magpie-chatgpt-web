@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.41 — 2026-12-02
+
+- **The published install command points at the current release.** README still
+  told new users to install `#v0.5.9`, which predates the 45K ceiling, the
+  DevSpace-style context tool, the per-thread retained page, the visible native
+  browser and the position-only effort verification. Both install examples now
+  use `#v0.5.41`, and the version note describes the current fork instead of
+  only the original picker fix.
+
 ## 0.5.40 — 2026-12-02
 
 - **The native browser is visible again.** It was launched headless, so a

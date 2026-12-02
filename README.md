@@ -2,7 +2,7 @@
 
 Use your ChatGPT web session as a magpie provider. Sign-in always opens visible Chrome; chat turns run in the background by default. Sign-in lifecycle is live-verified; two consecutive live turns completed on Windows using the same ordinary Chrome session. Site verification can still occur. Turn budget and delivery cadence remain unmeasured. Whole-block replies are acceptable: progressive or token-level streaming is not verified.
 
-Plugin version: `0.5.9`. This fork continues from upstream `v0.5.8` (the `0.5.8` live evidence below still applies); `0.5.9` adds only the 2026-11 ChatGPT model-picker compatibility fixes and does not re-run live verification. Historical host verification used: magpie `0.1.3930`; current isolated host regressions use `0.1.4400` (see [release verification status](#release-verification-status) for scope and evidence).
+Plugin version: `0.5.41`. This fork continues from upstream `v0.5.8`; the 2026-11 ChatGPT model-picker compatibility fixes, the 45K composer ceiling, the DevSpace-style context tool, the per-thread retained page, the visible native browser and the position-only effort verification are all included. Historical host verification used: magpie `0.1.3930`; current live verification used magpie `0.1.4916` (see [release verification status](#release-verification-status) for scope and evidence).
 
 ## What this fork changes
 
@@ -67,7 +67,7 @@ Get magpie from https://usemagpie.ai or the [magpie releases](https://github.com
 Install the plugin and start sign-in in PowerShell. This fork is required for the 2026-11 ChatGPT web UI: upstream `v0.5.8`'s model picker no longer matches the page.
 
 ```powershell
-magpie plugin add github:somnuszyf-debug/magpie-chatgpt-web#v0.5.9
+magpie plugin add github:somnuszyf-debug/magpie-chatgpt-web#v0.5.41
 magpie plugin login chatgpt-web
 ```
 
@@ -86,7 +86,7 @@ Git installs consume committed source. The installer resolves `playwright-core ~
 Finish active turns, then rerun the published installation command:
 
 ```powershell
-magpie plugin add github:somnuszyf-debug/magpie-chatgpt-web#v0.5.9
+magpie plugin add github:somnuszyf-debug/magpie-chatgpt-web#v0.5.41
 ```
 
 Local `git+file://` installs have a verified upstream magpie **stale-pin** defect (D-167): reinstalling can report success while reusing an older cached checkout because `~/.config/magpie/plugins/bun.lock` still pins the old commit. This is an upstream installer defect, not a plugin runtime bug.
