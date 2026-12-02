@@ -260,7 +260,7 @@ export function prepare(request, headers = new Headers()) {
       .replace(/<permissions instructions>[\s\S]*?<\/permissions instructions>/gi, '')
       .trim();
     if (!prompt) throw new BackendError('invalidRequest');
-    prepared.history = [];
+    prepared.history = [{ role: 'user', content: prompt }];
     prepared.system = '';
     prepared.tools = [];
     prepared.promptTools = [];
@@ -268,7 +268,7 @@ export function prepare(request, headers = new Headers()) {
     prepared.choice = { type: 'none' };
     delete prepared.images;
     delete prepared.imageHistoryIndices;
-    prepared.prompt = prompt;
+    prepared.prompt = compile(prepared);
   } else {
     prepared.prompt = compile(prepared);
   }

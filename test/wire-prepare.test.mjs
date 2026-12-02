@@ -299,8 +299,8 @@ test('the image route forwards only the last user sentence without instructions,
     ],
     stream: false,
   });
-  assert.equal(prepared.prompt, '生成一张下班啦的图片');
-  assert.deepEqual(prepared.history, []);
+  assert.equal(prepared.prompt, '[Human]\n生成一张下班啦的图片');
+  assert.deepEqual(prepared.history, [{ role: 'user', content: '生成一张下班啦的图片' }]);
   assert.equal(prepared.system, '');
   assert.deepEqual(prepared.tools, []);
   assert.equal(prepared.images, undefined);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.45 — 2026-12-02
+
+- **The image turn keeps one history entry.** 0.5.44 dropped all history, but
+  the conversation binding requires `resumeFrom < history.length`; every image
+  request failed with a 409 "history was replayed or changed". The prepared
+  request now keeps just the last user sentence (instructions, earlier turns,
+  tool schemas and input images still dropped), so the binding is valid and the
+  composer still receives one short prompt.
+
 ## 0.5.44 — 2026-12-02
 
 - **The image route no longer carries Codex's whole prompt.** Codex attaches its
