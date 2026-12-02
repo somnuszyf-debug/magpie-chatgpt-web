@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.40 — 2026-12-02
+
+- **The native browser is visible again.** It was launched headless, so a
+  ChatGPT human-verification page was rendered inside an invisible window and
+  every turn failed with `ChatGPT requires browser verification`. The managed
+  native browser now starts headed like the text route, so the same signed-in
+  window can be completed by the user and reused for the retained
+  conversation.
+
 ## 0.5.39 — 2026-12-02
 
 - **A valid High selection is no longer rejected when the page omits the

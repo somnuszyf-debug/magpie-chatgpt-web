@@ -174,7 +174,7 @@ export class NativeDaemon {
       solAvailable: this.capabilities.solAvailable === true, proAvailable: this.capabilities.proAvailable === true,
       extraHighAvailable: this.capabilities.extraHighAvailable === true, ...settings,
       browserInteractionMode: 'automatic', chromeExecutablePath: this.chromeExecutablePath, storageStatePath,
-      brokerSocketPath: '\\\\.\\pipe\\magpie-native-' + randomUUID(), headed: false, autoApproveToolCalls: false,
+      brokerSocketPath: '\\\\.\\pipe\\magpie-native-' + randomUUID(), headed: true, autoApproveToolCalls: false,
       acknowledgedUnofficialAt: new Date().toISOString(), controlToken: randomBytes(32).toString('base64url'),
       runtimeCommand: this.runtimeCommand,
       tunnel: { binaryPath: this.tunnelBinary, tunnelId, runtimeKeyFile, profileDir: join(this.home, 'tunnel'),
