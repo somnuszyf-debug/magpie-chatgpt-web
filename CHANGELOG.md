@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.39 — 2026-12-02
+
+- **A valid High selection is no longer rejected when the page omits the
+  versioned header.** The 6.1.18 runtime verifies the effort by parsing the
+  slider announcement (`High, 第 3 项, 共 3 项。`) and requiring a versioned
+  row. The live picker sometimes exposes only the position announcement while
+  the selected row is `GPT-6` (no `Sol` suffix), so `ua()` parsed nothing and
+  `r_()` returned false. The turn stopped after `05-effort-selected.json`
+  with `model_version_unavailable`, even though `GPT-6` was checked and the
+  slider was already at index 2/2. The check now still rejects contradictory
+  version/name/mode text, but accepts the checked model row plus the slider
+  position when no versioned row is present.
+- **Real DOM evidence:** menu rows `GPT-6.2`, `GPT-6` (checked), `GPT-5.6 Sol`;
+  header `6 High`; slider `aria-valuemin=0`, `aria-valuemax=2`,
+  `aria-valuenow=2`; described text only `High，第 3 项，共 3 项。` and
+  `使用左右方向键调整强度`.
+
 ## 0.5.38 — 2026-12-01
 
 - **The Codex persona survives the composer budget again.** The native route

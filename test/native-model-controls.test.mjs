@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { createHash } from 'node:crypto';
 import { nativeProLockEvidence, nativeProQuotaReason, patchNativeModelControls } from '../src/native/model-controls.mjs';
+import { patchNativeEffortSelection } from '../src/native/runtime.mjs';
 import { modelControlsMenu } from './fixtures/native-model-controls-dom.mjs';
 
 test('hidden disabled Pro: reveal its menu, hover its row, preserve the entire real reset text', async () => {
@@ -92,4 +93,18 @@ test('actual pinned selection range branch uses 429 for quota and 503 for an una
   }
   for (const anchor of ['if(u>L.max-L.min)', 'if(!L.available[u])', 'if(a)await mu(_,a,s.effort,u,1000)',
     'if(s&&c&&c.value===c.min+r&&r_(l,t,n))return;']) assert.ok(patched.includes(anchor));
+});
+
+test('effort verification falls back to the checked model row and slider position, not optional header text', async t => {
+  const path = process.env.NATIVE_REFERENCE_CLI ?? 'C:/Users/Administrator/.config/magpie/chatgpt-web-native/runtime-6.1.18/payload/app/cli.js';
+  let raw;
+  try { raw = await readFile(path, 'utf8'); } catch (error) { if (error.code === 'ENOENT' && !process.env.NATIVE_REFERENCE_CLI) { t.skip('Pinned CLI not installed; never downloads'); return; } throw error; }
+  assert.equal(createHash('sha256').update(raw).digest('hex'), 'df24ed1df556e0f51470ad13e48ebded6a4efa345afa165f0f64ead4a3fe87c1');
+  const patched = patchNativeEffortSelection(raw);
+  assert.ok(patched.includes('if(s&&c&&c.value===c.min+r&&(r_(l,t,n)||!l.some((x)=>ua(x))))return;'));
+  assert.ok(!patched.includes('if(s&&c&&c.value===c.min+r&&r_(l,t,n))return;'));
+  const anchor = 'if(s&&c&&c.value===c.min+r&&r_(l,t,n))return;';
+  for (const replacement of ['', anchor + anchor]) {
+    assert.throws(() => patchNativeEffortSelection(raw.replace(anchor, replacement)), /effort selection compatibility mismatch/);
+  }
 });

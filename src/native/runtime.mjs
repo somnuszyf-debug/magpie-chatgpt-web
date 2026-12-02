@@ -55,6 +55,17 @@ const browserLaunch = 'ff.launch({executablePath:this.config.chromeExecutablePat
 // readChatGptModelAnnouncements, chatgpt-ui/model-picker.ts:125-127. Run in its
 // existing DOM evaluation so the checked row and active header are one snapshot.
 const modelAnnouncementTail = 'r.push(c.join(" "))}return r})}function fc(e)';
+// The ChatComposer power slider can expose only its position announcement
+// ("High, item 3 of 3") without the versioned model header. The checked model
+// row plus the slider position already prove the selection; textual parsing is
+// only useful when it actually contains version evidence.
+const effortSelectionVerified = 'if(s&&c&&c.value===c.min+r&&r_(l,t,n))return;';
+export function patchNativeEffortSelection(source) {
+  if (typeof source !== 'string' || source.split(effortSelectionVerified).length !== 2) {
+    throw new Error('Native effort selection compatibility mismatch');
+  }
+  return source.replace(effortSelectionVerified, 'if(s&&c&&c.value===c.min+r&&(r_(l,t,n)||!l.some((x)=>ua(x))))return;');
+}
 const checkpointRegistry = 'var Kt=new Map,dx=256;';
 const checkpointRememberTail = 'while(Kt.size>dx)Kt.delete(Kt.keys().next().value)}function Nh';
 const checkpointTouch = 'return Kt.delete(e),Kt.set(e,t),!0}';
@@ -270,6 +281,8 @@ Bun.plugin({ name: 'magpie-shared-compaction-6.1.18', setup(build) {
     if (source.split(launch).length !== 3) throw new Error('Native browser launch compatibility mismatch');
     const announcement = ${JSON.stringify(modelAnnouncementTail)};
     if (source.split(announcement).length !== 2) throw new Error('Native model announcement compatibility mismatch');
+    const effortSelectionVerified = ${JSON.stringify(effortSelectionVerified)};
+    if (source.split(effortSelectionVerified).length !== 2) throw new Error('Native effort selection compatibility mismatch');
     const markdown = ${JSON.stringify(markdownGfmSetup)};
     if (source.split(markdown).length !== 2) throw new Error('Native markdown table compatibility mismatch');
     const terminal = ${JSON.stringify(terminalErrorDetector)};
@@ -326,6 +339,7 @@ Bun.plugin({ name: 'magpie-shared-compaction-6.1.18', setup(build) {
       .replace(tokenFactory, 'function ci(e){return e==="turn"?createNativeTurnToken(Ev):' + tokenFactory.slice(tokenFactory.indexOf('return') + 6, -1) + '}')
       .replaceAll(launch, 'launchNativeBrowser(ff,{executablePath:this.config.chromeExecutablePath,headless:!this.config.headed})')
       .replace(announcement, ${JSON.stringify('r.push(c.join(" "));r=(' + appendNativeModelAnnouncement.toString() + ')(t,r,c.join(" "))}return r})}function fc(e)')})
+      .replace(effortSelectionVerified, 'if(s&&c&&c.value===c.min+r&&(r_(l,t,n)||!l.some((x)=>ua(x))))return;')
       + '\\n' + ${JSON.stringify(launchNativeBrowser.toString())}
       + '\\n' + ${JSON.stringify(createNativeTurnToken.toString())}
       + '\\n' + ${JSON.stringify(nativeTerminalErrorAlert.toString())}
