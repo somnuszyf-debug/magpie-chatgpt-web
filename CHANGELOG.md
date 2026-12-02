@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.44 — 2026-12-02
+
+- **The image route no longer carries Codex's whole prompt.** Codex attaches its
+  system instructions, workspace AGENTS.md, conversation history and the full
+  tool catalogue to every turn; a new chat reached 56,888 tokens and the text
+  preflight rejected it at the 41,000-token browser ceiling before any page
+  opened. `chatgpt-image` now sends only the last user sentence to the composer
+  (environment context tags stripped), with history, system text, tool schemas
+  and input images dropped. Image generation only needs that sentence, and the
+  turn now fits without compaction.
+
 ## 0.5.43 — 2026-12-02
 
 - **The image route is visible in Codex again.** Magpie publishes a provider

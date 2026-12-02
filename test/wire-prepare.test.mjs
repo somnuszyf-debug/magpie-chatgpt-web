@@ -287,3 +287,21 @@ test('attachment envelope preserves its code, interpolation values and message',
     return true;
   });
 });
+
+test('the image route forwards only the last user sentence without instructions, history or tools', () => {
+  const prepared = prepare({
+    model: 'chatgpt-image',
+    system: 'x'.repeat(200_000),
+    tools: [{ name: 'exec_command', description: 'run', input_schema: { type: 'object', properties: { cmd: { type: 'string' } }, required: ['cmd'] } }],
+    messages: [
+      { role: 'assistant', content: 'old answer' },
+      { role: 'user', content: [{ type: 'text', text: '<environment_context>cwd</environment_context>\n生成一张下班啦的图片' }] },
+    ],
+    stream: false,
+  });
+  assert.equal(prepared.prompt, '生成一张下班啦的图片');
+  assert.deepEqual(prepared.history, []);
+  assert.equal(prepared.system, '');
+  assert.deepEqual(prepared.tools, []);
+  assert.equal(prepared.images, undefined);
+});

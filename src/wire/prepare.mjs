@@ -250,6 +250,27 @@ export function prepare(request, headers = new Headers()) {
     ...(request.max_tokens !== undefined ? { maxTokens: request.max_tokens } : {}),
     stopSequences: request.stop_sequences ?? [],
     conversationKey: supplied ?? (session ? createHash('sha256').update(session).digest('hex') : undefined) };
-  prepared.prompt = compile(prepared);
+  if (request.model === 'chatgpt-image') {
+    // Image generation is one composer sentence. Codex attaches its full
+    // instructions, history and tool catalogue to every request; forwarding
+    // those would trip the browser ceiling and has no effect on the picture.
+    const lastUser = [...history].reverse().find(message => message.role === 'user');
+    const prompt = String(lastUser?.content ?? '')
+      .replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, '')
+      .replace(/<permissions instructions>[\s\S]*?<\/permissions instructions>/gi, '')
+      .trim();
+    if (!prompt) throw new BackendError('invalidRequest');
+    prepared.history = [];
+    prepared.system = '';
+    prepared.tools = [];
+    prepared.promptTools = [];
+    prepared.toolChoice = { type: 'none' };
+    prepared.choice = { type: 'none' };
+    delete prepared.images;
+    delete prepared.imageHistoryIndices;
+    prepared.prompt = prompt;
+  } else {
+    prepared.prompt = compile(prepared);
+  }
   return prepared;
 }
