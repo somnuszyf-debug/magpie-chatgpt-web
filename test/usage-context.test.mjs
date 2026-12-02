@@ -221,3 +221,23 @@ test('the native budget keeps tool schemas out of the composer ceiling', () => {
     'tool schemas must not be charged against the browser composer');
   assert.ok(native.inputChars < CHATGPT_WEB_REASONING_COMPOSER_CHARS);
 });
+
+test('the image entry never trips the agent-prompt ceiling through any catalogue id form', () => {
+  for (const model of ['chatgpt-image', 'chatgpt-web/chatgpt-image', 'native/account/chatgpt-image', 'chatgpt-web/native/account/chatgpt-image']) {
+    const prepared = prepare({
+      model,
+      system: 'S'.repeat(200_000),
+      tools: Array.from({ length: 50 }, (_, index) => ({
+        name: `tool_${index}`,
+        description: 'd'.repeat(2_000),
+        input_schema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] },
+      })),
+      messages: [{ role: 'user', content: '生成下班图片' }],
+      stream: false,
+    });
+    const estimate = estimatePreparedInput(prepared);
+    assert.equal(estimate.toolSchemaTokens, 0, model);
+    assert.ok(estimate.inputTokens < estimate.contextLimit, model);
+    assert.doesNotThrow(() => assertPreparedInputFits(prepared, estimate), model);
+  }
+});

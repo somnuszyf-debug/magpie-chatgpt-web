@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.46 — 2026-12-03
+
+- **Every catalogue id form reaches the image route.** Codex can send the
+  provider-prefixed id (`chatgpt-web/chatgpt-image`) and the native profile id
+  (`chatgpt-web/native/<profile>/chatgpt-image`). The image collapse only
+  matched the bare slug, so those two forms compiled the full agent prompt and
+  failed the preflight as `contextLength` (45,039 tokens against the
+  41,000-token page default). The slug is now normalized before the image
+  branch, and the same normalization feeds the context-limit resolver.
+- **The image entry cannot be rejected by an agent-sized prompt.** When the
+  prepared image turn carries no tool catalogue, the ceiling check returns
+  before it can throw. Other routes keep the dynamic estimate unchanged.
+- Covered by `test/wire-prepare.test.mjs` and `test/usage-context.test.mjs`;
+  verified through the Magpie gateway with 60 KB of instructions plus 50 tools
+  and through the Codex UI, which rendered the generated image.
+
 ## 0.5.45 — 2026-12-02
 
 - **The image turn keeps one history entry.** 0.5.44 dropped all history, but

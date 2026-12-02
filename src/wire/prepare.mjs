@@ -3,11 +3,22 @@ import { BackendError } from '../../backend/guard.mjs';
 import { errors } from '../errors.mjs';
 import { checkToolDefinitions } from '../tool-emulation.mjs';
 import { compile } from '../../backend/prompt.mjs';
+import { IMAGE_MODEL } from '../../backend/site-adapter/images.mjs';
 import { workSelectionPlans } from '../../backend/site-adapter/compatibility.mjs';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const MAX_INPUT_IMAGES = 4;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+// Codex reaches the image route through the provider-prefixed catalogue id and,
+// when a native profile is bound, through `native/<profile>/`. Both forms must
+// resolve to the same one-sentence turn instead of the full agent prompt.
+function imageModelSlug(model) {
+  const value = typeof model === 'string' ? model : '';
+  const provider = value.startsWith('chatgpt-web/') ? value.slice('chatgpt-web/'.length) : value;
+  const native = /^native\/[A-Za-z0-9_-]{1,64}\/(.+)$/.exec(provider);
+  return native ? native[1] : provider;
+}
 
 function clauseAt(text, at) {
   const before = Math.max(
@@ -250,7 +261,7 @@ export function prepare(request, headers = new Headers()) {
     ...(request.max_tokens !== undefined ? { maxTokens: request.max_tokens } : {}),
     stopSequences: request.stop_sequences ?? [],
     conversationKey: supplied ?? (session ? createHash('sha256').update(session).digest('hex') : undefined) };
-  if (request.model === 'chatgpt-image') {
+  if (imageModelSlug(request.model) === IMAGE_MODEL) {
     // Image generation is one composer sentence. Codex attaches its full
     // instructions, history and tool catalogue to every request; forwarding
     // those would trip the browser ceiling and has no effect on the picture.

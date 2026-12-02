@@ -1,4 +1,5 @@
 import { BackendError } from '../../backend/guard.mjs';
+import { IMAGE_MODEL } from '../../backend/site-adapter/images.mjs';
 import {
   selectionPlans,
   wireModels,
@@ -39,8 +40,10 @@ export const CHATGPT_WEB_PRO_MODEL_LIMIT = 111_001;
 export { estimateTextTokens };
 
 function requestModelSlug(model) {
-  const value = typeof model === 'string' ? model : '';
-  return value.startsWith('chatgpt-web/') ? value.slice('chatgpt-web/'.length) : value;
+  const raw = typeof model === 'string' ? model : '';
+  const value = raw.startsWith('chatgpt-web/') ? raw.slice('chatgpt-web/'.length) : raw;
+  const native = /^native\/[A-Za-z0-9_-]{1,64}\/(.+)$/.exec(value);
+  return native ? native[1] : value;
 }
 
 export function resolveChatGptWebContextLimit(model) {
@@ -114,6 +117,10 @@ export function estimatePreparedInput(prepared) {
 // `promptTokens` is the prepared browser text and already contains system, history and tool
 // schemas. The component counts are diagnostics and must not be added to it again.
 export function assertPreparedInputFits(prepared, estimate = estimatePreparedInput(prepared)) {
+  // The image route rebuilds its prompt from the last user sentence and carries
+  // no tool catalogue, so a host-sized agent request must never be rejected on
+  // the image entry. Every other route keeps the dynamic ceiling.
+  if (requestModelSlug(prepared?.model) === IMAGE_MODEL && (prepared?.tools?.length ?? 0) === 0) return estimate;
   if (estimate.inputTokens < estimate.contextLimit &&
       !(estimate.composerCharLimit && estimate.promptChars >= estimate.composerCharLimit)) return estimate;
   const overChars = estimate.composerCharLimit && estimate.promptChars >= estimate.composerCharLimit;

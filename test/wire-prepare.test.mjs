@@ -305,3 +305,18 @@ test('the image route forwards only the last user sentence without instructions,
   assert.deepEqual(prepared.tools, []);
   assert.equal(prepared.images, undefined);
 });
+
+test('provider-prefixed and native image ids still collapse to the one-sentence turn', () => {
+  for (const model of ['chatgpt-web/chatgpt-image', 'native/account/chatgpt-image', 'chatgpt-web/native/account/chatgpt-image']) {
+    const prepared = prepare({
+      model,
+      system: 'x'.repeat(200_000),
+      tools: [{ name: 'exec_command', description: 'run', input_schema: { type: 'object', properties: { cmd: { type: 'string' } }, required: ['cmd'] } }],
+      messages: [{ role: 'user', content: [{ type: 'text', text: '生成一张下班啦的图片' }] }],
+      stream: false,
+    });
+    assert.equal(prepared.prompt, '[Human]\n生成一张下班啦的图片', model);
+    assert.deepEqual(prepared.tools, [], model);
+    assert.equal(prepared.system, '', model);
+  }
+});
