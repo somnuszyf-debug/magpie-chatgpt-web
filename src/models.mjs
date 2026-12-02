@@ -45,7 +45,9 @@ export function describeCatalogue(catalogue, table = compatibilityTable) {
   result[IMAGE_MODEL] = {
     name: 'ChatGPT Images (saved chat - local image file)', api: { id: IMAGE_MODEL }, limit: { context: 8000, output: 4096 },
     prefer_websockets: false,
-    capabilities: { reasoning: false, toolcall: false, attachment: false, temperature: false, input: { text: true, image: false }, output: { text: true } },
+    // The turn is a normal text request that ignores tools; reporting toolcall
+    // keeps agent pickers (Codex) from hiding the only route that returns images.
+    capabilities: { reasoning: false, toolcall: true, attachment: false, temperature: false, input: { text: true, image: false }, output: { text: true } },
   };
   return result;
 }

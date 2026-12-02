@@ -14,6 +14,7 @@ test('image workflow is exposed for signed-in accounts and reports a missing com
   assert.ok(model);
   assert.match(model.name, /local image file/);
   assert.equal(model.capabilities.output.text, true);
+  assert.equal(model.capabilities.toolcall, true);
 });
 
 test('image tool recognizes the current text row and rejects its disabled state', async () => {

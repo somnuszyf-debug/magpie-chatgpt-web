@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.43 — 2026-12-02
+
+- **The image route is visible in Codex again.** Magpie publishes a provider
+  model to agent pickers only when it reports tool-call support, so the
+  text-routed `chatgpt-image` entry (0.5.42 exposed it, but with
+  `toolcall: false`) never reached `/v1/models`. The route runs an ordinary text
+  turn that ignores tools; reporting `toolcall: true` makes it selectable while
+  the turn itself is unchanged.
+
 ## 0.5.42 — 2026-12-02
 
 - **Image generation is reachable without native relay support.** ChatGPT's
