@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.62 — 2026-12-03
+
+- **The composer carries only the operator's own words.** The short identity
+  line is no longer prefixed to the first message; `magpiePersonaText()` now
+  returns an empty string and the browser input box receives exactly what the
+  operator typed. The identity and greeting contract moved into the connector
+  instructions, so the persona still applies without becoming message input.
+- `NATIVE_MANIFEST_VERSION` moves to 4 so the snapshot picks up both the empty
+  composer persona and the relocated identity.
+
 ## 0.5.61 — 2026-12-03
 
 - **The workspace bootstrap line leaves the composer.** 0.5.60 appended

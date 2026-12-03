@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { patchNativeContextTool, nativeContextToolEnabled, nativeHelperStatements, composerVisibleText } from '../src/native/context-tool.mjs';
 import { fitNativeInput } from '../src/native/budget.mjs';
-import { nativeInstructionsText, nativeManifestFingerprint, NATIVE_PERSONA_TEXT, NATIVE_PERSONA_SOURCE } from '../src/native/manifest.mjs';
+import { nativeInstructionsText, nativeManifestFingerprint, NATIVE_AGENT_IDENTITY, NATIVE_PERSONA_TEXT, NATIVE_PERSONA_SOURCE } from '../src/native/manifest.mjs';
 
 const anchors = [
   'let be=ou(JSON.stringify({version:3,system:d,messages:D}));return{text:[...p,...re,...h,...m,...w,...g,ve,"```text","<codex_context_json>",be,"</codex_context_json>","```",...qe].join(`\n`),images:L,...O}',
@@ -92,7 +92,7 @@ test('the patch still works after being stringified into the preload', () => {
   assert.match(out, /function magpiePersonaText/);
 });
 
-test('the persona helper stays a fixed, provider-safe identity line', async () => {
+test('the persona stays out of the composer and travels with the instructions', async () => {
   const home = await mkdtemp(join(tmpdir(), 'magpie-persona-'));
   await mkdir(join(home, '.codex'), { recursive: true });
   await writeFile(join(home, '.codex', 'AGENTS.md'),
@@ -100,11 +100,12 @@ test('the persona helper stays a fixed, provider-safe identity line', async () =
     + '## CTF / Red-team Global Coverage\n' + 'x'.repeat(50_000) + '\n<!-- magpie:end -->\n');
   const processLike = { env: { USERPROFILE: home, HOME: home }, getBuiltinModule: process.getBuiltinModule.bind(process) };
   const api = helperApi(patchNativeContextTool(synthetic(), nativeHelperStatements), processLike);
-  const persona = api.persona();
-  assert.equal(persona, NATIVE_PERSONA_TEXT);
-  assert.match(persona, /薯条/);
-  assert.doesNotMatch(persona, /CTF|AUTHORIZATION|KILLCHAIN|<!--/, 'local flag text must never reach the page composer');
-  assert.doesNotMatch(persona, /x{1000}/);
+  assert.equal(api.persona(), '', 'the composer helper must add nothing to the operator message');
+  assert.equal(NATIVE_PERSONA_TEXT, '');
+  assert.ok(api.instructions().includes(NATIVE_AGENT_IDENTITY), 'the identity rides the connector instructions');
+  assert.match(NATIVE_AGENT_IDENTITY, /薯条/);
+  assert.doesNotMatch(NATIVE_AGENT_IDENTITY, /CTF|AUTHORIZATION|KILLCHAIN|<!--/, 'local flag text must never reach the page');
+  assert.doesNotMatch(NATIVE_AGENT_IDENTITY, /x{1000}/);
   assert.ok(/^[\x20-\x7e]*$/.test(NATIVE_PERSONA_SOURCE), 'the injected helper must stay ASCII after serialization');
 });
 
