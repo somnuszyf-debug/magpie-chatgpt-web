@@ -99,7 +99,24 @@ test('preload composition checks original bytes before the reference patches', p
   // processing events, so the visible composer tile must be the only awaited
   // acceptance signal.
   assert.ok(!result.contents.includes('s.wait(n),...r.map'), 'tracker wait leaves the attachment race');
+  // ChatGPT re-encodes uploaded images and renames the tile (`shot.png` ->
+  // `shot(2).webp`), so the tile is matched by count, never by upload name.
+  assert.ok(!result.contents.includes('aria-label=${JSON.stringify(u.name)}'),
+    'tile wait no longer matches the upload name');
+  assert.ok(result.contents.includes('magpieTilesBefore+r.length'),
+    'attachment tiles are awaited by count');
   assert.ok(result.contents.includes('upload tracker did not confirm'));
+  // The spread before the replaced array element must be consumed too: a
+  // leftover `...` turns the async IIFE into a non-iterable spread and aborts
+  // the turn with "Spread syntax requires ...iterable[Symbol.iterator]".
+  assert.ok(!result.contents.includes('Promise.all([...('),
+    'attachment race still spreads the async acceptance check');
+  assert.ok(result.contents.includes('Promise.all([(async()=>{'),
+    'attachment race awaits the async acceptance check');
+  // Once the tile count accepted the files, the stale CDP tracker must not
+  // abort the send.
+  assert.ok(!result.contents.includes('s.throwIfFailed();let c=i.locator(sc)'),
+    'pre-send tracker guard removed');
   assert.ok(result.contents.includes('launchNativeBrowser(ff,'), 'existing preload edits retained');
   await assert.rejects(load(Buffer.concat([bytes, Buffer.from('\n')])), /runtime checksum mismatch/);
 });

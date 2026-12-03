@@ -86,17 +86,38 @@ const promptEquivalentTrimmed = 'promptTextEquivalent(e,t){e=e.trimStart();t=t.t
 // Promise.all hangs the turn until Codex cancels it. The rendered composer tile
 // is the authoritative acceptance signal, so it is no longer awaited; a missing
 // tile still times out into the catch below.
-const attachmentWait = 'Promise.all([s.wait(n),';
+// ChatGPT also re-encodes and renames the tile (`shot.png` becomes
+// `shot(2).webp`), so matching a tile by the original file name never resolves
+// and the turn stalled for the full 60s attachment timeout. Track the tile
+// count instead: any new titled tile after setInputFiles means accepted.
+const attachmentBaseline = 'let s=await Km(e,r.map((c)=>c.name));try{await Me(a.setInputFiles(r),n);';
+const attachmentBaselineTracked = 'let s=await Km(e,r.map((c)=>c.name));'
+  + 'let magpieTiles=i.locator(\'.composer-attachment-surface:is(button,[role="button"])[aria-label]\'),'
+  + 'magpieTilesBefore=await magpieTiles.count().catch(()=>0);'
+  + 'try{await Me(a.setInputFiles(r),n);';
+// Consume the spread operator as well: the following array element is replaced
+// by an async IIFE, and a leftover `...` would spread a Promise (JSC: "Spread
+// syntax requires ...iterable[Symbol.iterator] to be a function").
+const attachmentWait = 'Promise.all([s.wait(n),...';
 const attachmentWaitGuarded = 'Promise.all([';
+const attachmentTiles = `r.map((u)=>i.getByRole("group",{name:u.name,exact:!0}).or(i.locator(\`.composer-attachment-surface:is(button, [role="button"])[aria-label=\${JSON.stringify(u.name)}]\`)).waitFor({state:"visible",timeout:60000}))`;
+const attachmentTilesCounted = '(async()=>{'
+  + 'let magpieDeadline=Date.now()+60000;'
+  + 'while(Date.now()<magpieDeadline){'
+  + 'if(n?.throwIfAborted(),await magpieTiles.count().catch(()=>0)>=magpieTilesBefore+r.length)return;'
+  + 'await new Promise((magpieTick)=>setTimeout(magpieTick,250))}'
+  + 'throw Error("ChatGPT did not render the uploaded files in the composer")})()';
 const attachmentTracker = '}catch(u){if(s.throwIfFailed(),n?.aborted)throw u;let d=(await e.locator(\'[role="alert"]\').allInnerTexts().catch(()=>[])).map((p)=>p.replace(/\\s+/g," ").trim()).filter(Boolean);throw Error("ChatGPT did not accept all prompt attachments"+(d.length>0?`: ${d.join(" | ")}`:""))}';
-const attachmentTrackerFallback = '}catch(u){if(s.throwIfFailed(),n?.aborted)throw u;'
-  + 'let magpieMissing=!1;'
-  + 'for(let magpieFile of r){'
-  + 'let magpieTile=i.locator(".composer-attachment-surface[aria-label="+JSON.stringify(magpieFile.name)+"]").first();'
-  + 'if(!(await magpieTile.isVisible().catch(()=>!1))){magpieMissing=!0;break}}'
-  + 'if(!magpieMissing){console.info("[chatgpt-web] upload tracker did not confirm; every attachment is visible in the composer")}'
-  + 'else{let d=(await e.locator(\'[role="alert"]\').allInnerTexts().catch(()=>[])).map((p)=>p.replace(/\\s+/g," ").trim()).filter(Boolean);'
-  + 'throw Error("ChatGPT did not accept all prompt attachments"+(d.length>0?`: ${d.join(" | ")}`:""))}}';
+const attachmentTrackerFallback = '}catch(u){if(n?.aborted)throw u;'
+  + 'let magpieTilesNow=await magpieTiles.count().catch(()=>0);'
+  + 'if(magpieTilesNow>=magpieTilesBefore+r.length){console.info("[chatgpt-web] upload tracker did not confirm; every attachment is visible in the composer")}'
+  + 'else{s.throwIfFailed();let d=(await e.locator(\'[role="alert"]\').allInnerTexts().catch(()=>[])).map((p)=>p.replace(/\\s+/g," ").trim()).filter(Boolean);'
+  + 'let magpieCause=String(u&&u.message||u||"unknown");console.info("[chatgpt-web] attachment stage failed: "+magpieCause);'
+  + 'throw Error("ChatGPT did not accept all prompt attachments: "+magpieCause+(d.length>0?` | ${d.join(" | ")}`:""))}}';
+// The tracker observes an upload stream upstream no longer emits; once the tile
+// count proved acceptance, a recorded tracker failure must not abort the send.
+const attachmentSendGuard = 's.throwIfFailed();let c=i.locator(sc)';
+const attachmentSendGuardRelaxed = 'let c=i.locator(sc)';
 
 const patches = [
   ['plain/stage composer dispatch', plainDispatch,
@@ -125,8 +146,11 @@ const patches = [
       + 'catch(r){await t.onFailureBeforeCleanup?.(r);throw r}finally{await e.keyboard.press("Escape").catch(()=>{})}}'],
   ['submit button click before Enter fallback', enterSubmit, clickSubmit],
   ['prompt comparison leading-whitespace tolerance', promptEquivalent, promptEquivalentTrimmed],
+  ['attachment tile count baseline', attachmentBaseline, attachmentBaselineTracked],
   ['attachment tracker wait removed from the race', attachmentWait, attachmentWaitGuarded],
+  ['attachment tile matched by count instead of upload name', attachmentTiles, attachmentTilesCounted],
   ['attachment tracker fallback', attachmentTracker, attachmentTrackerFallback],
+  ['attachment send guard follows visible tiles', attachmentSendGuard, attachmentSendGuardRelaxed],
 ];
 
 /** Apply once, after original checksum validation; return source or throw. */

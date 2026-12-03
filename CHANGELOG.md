@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.67 — 2026-12-03
+
+- **Attachment turns no longer abort on the acceptance check itself.** 0.5.66
+  replaced the per-file tile wait with a count-based async IIFE, but the
+  original `...r.map(...)` spread operator survived the replacement. The
+  composer stage then ran `Promise.all([...asyncIIFE()])`, which spreads a
+  Promise; Bun/JSC throws `Spread syntax requires ...iterable[Symbol.iterator]
+  to be a function` within milliseconds, and every attachment turn failed with
+  `ChatGPT did not accept all prompt attachments` before the create-file POST
+  could finish. The spread is now consumed together with the removed wait.
+- The stale CDP upload tracker is no longer allowed to abort a turn after the
+  tile count already proved acceptance: the post-attachment
+  `s.throwIfFailed()` guard is dropped and the catch path checks visible tiles
+  before rethrowing. Verified by CDP: `PUT` to `oaiusercontent.com` returns
+  201, `process_upload_stream` 200, the conversation POST succeeds, and the
+  webpage reads the uploaded file back.
+
+## 0.5.66 — 2026-12-03
+
+- **Attachment turns actually submit now.** 0.5.63–0.5.65 fixed the upload
+  tracker, but the composer tile was still matched by the original file name.
+  ChatGPT re-encodes every uploaded image and renames the tile (`shot.png`
+  becomes `shot(4).webp`), so `getByRole("group", { name: "shot.png" })` and the
+  `aria-label="shot.png"` fallback matched nothing: the turn waited the full
+  60s attachment timeout with the text and image sitting unsent in the
+  composer. The tile count is captured before `setInputFiles` and the turn now
+  waits for one new titled tile per file, whatever name ChatGPT gives it. The
+  failure path uses the same count, so a genuinely rejected upload still fails
+  with the original error and page alerts.
+
 ## 0.5.65 — 2026-12-03
 
 - **Attachment turns submit in seconds.** 0.5.64 added a timeout, but the turn
