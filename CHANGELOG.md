@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.54 — 2026-12-03
+
+- **A leading separator newline is no longer treated as a changed prompt.** The
+  page reader trims leading whitespace before reporting the composer, while the
+  runtime can prefix the turn with a newline. `promptTextEquivalent` now trims
+  both sides before comparing, which removes the recurring
+  `expectedChars=388 actualChars=387 commonPrefixChars=0` failure after the
+  AGENTS envelope was dropped. 0.5.53's console-only diagnostic is replaced.
+
 ## 0.5.53 — 2026-12-03
 
 - Added a privacy-safe diagnostic for the remaining composer mismatch: when the

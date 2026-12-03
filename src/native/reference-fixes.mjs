@@ -70,11 +70,12 @@ const clickSubmit = 'w=!1,C=Me((async()=>{'
   + 'else document.querySelector(\'form button[type="submit"]\')?.click()})}}'
   + 'catch(magpieFallbackError){if(g.aborted)throw magpieFallbackError}'
   + '})(),g)';
-const promptMismatch = 'throw new Zn(`ChatGPT composer did not preserve the complete prompt (expectedChars=${t.length}, actualChars=${o.length}, commonPrefixChars=${i})`)';
-const promptMismatchLogged = 'console.info("[chatgpt-web] nativePromptMismatch "+JSON.stringify({'
-  + 'expectedChars:t.length,actualChars:o.length,commonPrefixChars:i,'
-  + 'expectedHead:[...t.slice(0,12)].map(c=>c.codePointAt(0)),'
-  + 'actualHead:[...o.slice(0,12)].map(c=>c.codePointAt(0))}));' + promptMismatch;
+// The page reader trims leading whitespace before reporting the composer text,
+// while the runtime can prefix the turn with a separator newline. Compare both
+// sides after the same trim instead of rejecting a turn whose only difference is
+// that seam.
+const promptEquivalent = 'promptTextEquivalent(e,t){if(e.length!==t.length)return!1;';
+const promptEquivalentTrimmed = 'promptTextEquivalent(e,t){e=e.trimStart();t=t.trimStart();if(e.length!==t.length)return!1;';
 
 const patches = [
   ['plain/stage composer dispatch', plainDispatch,
@@ -102,7 +103,7 @@ const patches = [
       + 'let r=await sr(e,n,{settleMs:t.settleMs});t.signal?.throwIfAborted();return await bc(r,t)}'
       + 'catch(r){await t.onFailureBeforeCleanup?.(r);throw r}finally{await e.keyboard.press("Escape").catch(()=>{})}}'],
   ['submit button click before Enter fallback', enterSubmit, clickSubmit],
-  ['prompt mismatch diagnostics', promptMismatch, promptMismatchLogged],
+  ['prompt comparison leading-whitespace tolerance', promptEquivalent, promptEquivalentTrimmed],
 ];
 
 /** Apply once, after original checksum validation; return source or throw. */
