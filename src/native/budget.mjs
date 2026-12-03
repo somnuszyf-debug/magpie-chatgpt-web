@@ -36,26 +36,47 @@ const LIBRARY_BLOCK_OPEN = /<!--\s*magpie:begin\b/i;
 // composer instead of travelling beside the operator's own message.
 const AGENTS_ENVELOPE = /# AGENTS\.md instructions for[^\n]*\n[\s\S]*?<\/INSTRUCTIONS>/i;
 const AGENTS_ENVELOPE_OPEN = /# AGENTS\.md instructions for[^\n]*\n/i;
+// Codex also ships the turn's environment block as part of the same user
+// message. It is host metadata (cwd, shell, sandbox), not something the
+// operator typed, so it must not sit in the browser composer either.
+const ENVIRONMENT_BLOCK = /<environment_context>[\s\S]*?<\/environment_context>/gi;
+const ENVIRONMENT_OPEN = /<environment_context\b/i;
 
 function trimLibraryText(text) {
-  if (typeof text !== 'string' || !text.includes('magpie:begin')) return text;
+  if (typeof text !== 'string') return text;
+  const carriesEnvelope = text.includes('# AGENTS.md instructions');
+  const carriesEnvironment = text.includes('<environment_context');
+  if (!text.includes('magpie:begin') && !carriesEnvelope && !carriesEnvironment) return text;
+  let next = text;
   // A normal turn carries the complete envelope; drop it in one piece so the
-  // operator's text before it and the environment context after it survive.
-  const envelope = AGENTS_ENVELOPE.exec(text);
-  // The browser's composer reader trims leading whitespace, so the seam left by
-  // a removed envelope must not become the new first character of the turn.
-  if (envelope) return (text.slice(0, envelope.index) + text.slice(envelope.index + envelope[0].length)).trimStart();
-  const header = AGENTS_ENVELOPE_OPEN.exec(text);
-  if (header) {
-    const environment = /<environment_context>/i.exec(text.slice(header.index));
-    const end = environment ? header.index + environment.index : text.length;
-    return (text.slice(0, header.index) + text.slice(end)).trimStart();
+  // operator's text before it and anything after it survive.
+  const envelope = AGENTS_ENVELOPE.exec(next);
+  if (envelope) {
+    next = next.slice(0, envelope.index) + next.slice(envelope.index + envelope[0].length);
+  } else {
+    // Codex can clip a large AGENTS.md before the closing tag arrives. Drop the
+    // header and everything it owns, stopping at the environment block or the
+    // end of the message.
+    const header = AGENTS_ENVELOPE_OPEN.exec(next);
+    if (header) {
+      const environment = /<environment_context>/i.exec(next.slice(header.index));
+      const end = environment ? header.index + environment.index : next.length;
+      next = next.slice(0, header.index) + next.slice(end);
+    }
   }
-  const closed = text.replace(LIBRARY_BLOCK, '');
-  if (closed !== text) return closed.trimStart();
-  const open = LIBRARY_BLOCK_OPEN.exec(text);
-  if (!open) return text;
-  return text.slice(0, open.index).trimStart();
+  next = next.replace(ENVIRONMENT_BLOCK, '');
+  const openEnvironment = ENVIRONMENT_OPEN.exec(next);
+  if (openEnvironment) next = next.slice(0, openEnvironment.index);
+  const closed = next.replace(LIBRARY_BLOCK, '');
+  if (closed !== next) {
+    next = closed;
+  } else {
+    const open = LIBRARY_BLOCK_OPEN.exec(next);
+    if (open) next = next.slice(0, open.index);
+  }
+  // The browser's composer reader trims leading whitespace, so a removed block
+  // must not leave that seam as the new first character of the turn.
+  return next === text ? text : next.trim();
 }
 
 function trimLibraryDeep(value) {

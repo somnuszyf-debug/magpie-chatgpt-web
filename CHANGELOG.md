@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.55 — 2026-12-03
+
+- **The environment block is no longer shipped as the operator's message.**
+  Codex sends `<environment_context>…</environment_context>` beside the AGENTS
+  envelope in the same user turn. 0.5.54 dropped the envelope but left the host
+  metadata, so image turns arrived with 456 characters of
+  `<environment_context>` in the composer and stalled without submitting. The
+  turn trimmer now removes the environment block (complete or clipped), strips
+  the blank lines left at the seam, and keeps only what the operator typed.
+
 ## 0.5.54 — 2026-12-03
 
 - **A leading separator newline is no longer treated as a changed prompt.** The

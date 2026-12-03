@@ -79,7 +79,7 @@ test('the workspace AGENTS envelope is dropped and the operator text survives', 
   const result = fitNativeInput({ instructions, input: [message('hi')], tools: [] }, 'gpt-6-sol');
   assert.equal(result.estimate.libraryInstructionsOmitted, true);
   assert.ok(result.body.instructions.startsWith('[Human]\n生成下班图片'));
-  assert.ok(result.body.instructions.includes('<environment_context>'));
+  assert.ok(!result.body.instructions.includes('<environment_context>'), 'host metadata must not stay in the composer');
   assert.ok(!result.body.instructions.includes('magpie:begin'));
   assert.ok(!result.body.instructions.includes('薯条'), 'the persona copy must not ride the composer');
   assert.ok(!result.body.instructions.includes('# workspace rules'));
@@ -104,7 +104,36 @@ test('an unterminated Library block is trimmed instead of being passed through',
   const result = fitNativeInput({ instructions: clipped, input: [message('hi')], tools: [] }, 'gpt-6-sol');
   assert.equal(result.estimate.libraryInstructionsOmitted, true);
   assert.ok(result.body.instructions.startsWith('keep me'));
-  assert.ok(result.body.instructions.includes('<environment_context>'));
+  assert.ok(!result.body.instructions.includes('<environment_context>'));
   assert.ok(!result.body.instructions.includes('薯条'));
   assert.ok(result.body.instructions.length < 500);
+});
+
+test('a user message carrying only the environment block is dropped entirely', () => {
+  const environment = '<environment_context>\n  <cwd>D:\\projects\\github\\magpie</cwd>\n'
+    + '  <shell>powershell</shell>\n  <current_date>2026-12-03</current_date>\n'
+    + '  <timezone>Asia/Shanghai</timezone>\n</environment_context>\n';
+  const operator = message('理解一下这张图片');
+  const result = fitNativeInput({ instructions: '', input: [operator, message(environment)], tools: [] }, 'gpt-6-sol');
+  assert.equal(result.estimate.composerChars, '理解一下这张图片'.length);
+  assert.equal(result.body.input.length, 2);
+  assert.equal(result.body.input[1].content[0].text, '');
+  // Both orders and a full envelope in the same message leave only what the
+  // operator typed.
+  const mixed = '# AGENTS.md instructions for D:\\projects\\github\\magpie\n<INSTRUCTIONS>\n'
+    + '<!-- magpie:begin -->\nx\n<!-- magpie:end -->\n</INSTRUCTIONS>\n' + environment + '理解一下这张图片';
+  const envFirst = fitNativeInput({ instructions: '', input: [message(environment + mixed)], tools: [] }, 'gpt-6-sol');
+  assert.equal(envFirst.estimate.composerChars, '理解一下这张图片'.length);
+  assert.equal(envFirst.body.input[0].content[0].text, '理解一下这张图片');
+  const textFirst = fitNativeInput({ instructions: '', input: [message('理解一下这张图片\n\n' + environment)], tools: [] }, 'gpt-6-sol');
+  assert.equal(textFirst.estimate.composerChars, '理解一下这张图片'.length);
+  assert.equal(textFirst.body.input[0].content[0].text, '理解一下这张图片');
+});
+
+test('an unterminated environment block is truncated, not shipped', () => {
+  const clipped = '描述这张图片\n\n<environment_context>\n  <cwd>D:\\projects\\github\\magpie</cwd>\n'
+    + '  <filesystem><workspace_roots><root>D:\\projects\\github\\magpie';
+  const result = fitNativeInput({ instructions: '', input: [message(clipped)], tools: [] }, 'gpt-6-sol');
+  assert.equal(result.estimate.composerChars, '描述这张图片'.length);
+  assert.equal(result.body.input[0].content[0].text, '描述这张图片');
 });
