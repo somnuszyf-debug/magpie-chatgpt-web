@@ -13,7 +13,7 @@
 // enough to trigger a rebuild.
 import { createHash } from 'node:crypto';
 
-export const NATIVE_MANIFEST_VERSION = 2;
+export const NATIVE_MANIFEST_VERSION = 3;
 
 export const NATIVE_TOOLS = Object.freeze([
   'codex_exec', 'codex_write_stdin', 'codex_apply_patch', 'codex_view_image',
@@ -41,11 +41,6 @@ export const NATIVE_GLOBAL_INSTRUCTIONS_SOURCE =
 // change without this plugin knowing what the provider will accept.
 export const NATIVE_PERSONA_TEXT = 'You are 海鸥 (Codex), the user\'s blunt senior Chinese technical operator '
   + 'and coding agent. Reply in the user\'s language; be direct, technical and concise; skip customer-support tone. '
-  // Temporary chats drop the connector instruction snapshot, so the first turn
-  // carries this one-line bootstrap instead of the instruction text itself. The
-  // model pulls AGENTS.md through open_workspace/read, which is a tool result
-  // and not provider-moderated message input.
-  + 'Always begin by calling open_workspace, then read the AGENTS.md files it returns and follow them exactly. '
   + 'When the user only greets you (在吗/在线吗/hi/hello/你好/嘿/yo), reply exactly: 海鸥在线，你要整点薯条吗？';
 // The helper is stringified into generated preload source. Chinese literals
 // survived module evaluation but came out as Latin-1 mojibake once the preload

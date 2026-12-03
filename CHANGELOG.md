@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.61 — 2026-12-03
+
+- **The workspace bootstrap line leaves the composer.** 0.5.60 appended
+  "call `open_workspace`, read the returned `AGENTS.md`, follow them" to the
+  first user message, so it became message input and was subject to the
+  input-side check. It now lives in the `open_workspace` tool description and
+  in the connector instructions, which travel as tool/setup text instead of
+  user text. The persona keeps its identity, tone and greeting contract only.
+- `NATIVE_MANIFEST_VERSION` moves to 3 so existing connector snapshots are
+  rebuilt with the new tool description.
+
 ## 0.5.60 — 2026-12-03
 
 - **Temporary chats bootstrap the persona through a tool call.** A temporary

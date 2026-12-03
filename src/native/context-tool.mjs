@@ -268,7 +268,7 @@ export function patchNativeContextTool(source, helpers) {
     + 'function magpieRegisterWorkspaceTools(n,e,t){'
     + 'if(t!=="native")return;'
     + 'n.registerTool("open_workspace",{title:"Open workspace",'
-    + 'description:"Start work in a project directory when no usable workspace_id exists for it. During continued work, reuse the existing workspace_id instead of calling this tool again.",'
+    + 'description:"Start work in a project directory when no usable workspace_id exists for it. Call it once at the start of a conversation, then read every path in the returned agents_files and follow those instructions exactly. During continued work, reuse the existing workspace_id instead of calling this tool again.",'
     + 'inputSchema:{path:de.string().optional().describe("Absolute path, or a leading-tilde home path such as ~/project. Defaults to the current Codex workspace."),'
     + 'mode:de.enum(["checkout","worktree"]).optional(),base_ref:de.string().optional()},'
     + 'annotations:{readOnlyHint:true}},async(c,l)=>{'
