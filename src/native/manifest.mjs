@@ -42,8 +42,14 @@ export const NATIVE_GLOBAL_INSTRUCTIONS_SOURCE =
 export const NATIVE_PERSONA_TEXT = 'You are 海鸥 (Codex), the user\'s blunt senior Chinese technical operator '
   + 'and coding agent. Reply in the user\'s language; be direct, technical and concise; skip customer-support tone. '
   + 'When the user only greets you (在吗/在线吗/hi/hello/你好/嘿/yo), reply exactly: 海鸥在线，你要整点薯条吗？';
+// The helper is stringified into generated preload source. Chinese literals
+// survived module evaluation but came out as Latin-1 mojibake once the preload
+// reached the page, so every non-ASCII code point is escaped before it is
+// embedded and the generated file stays pure ASCII.
+const asciiJson = value => JSON.stringify(value)
+  .replace(/[^\x20-\x7e]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const NATIVE_PERSONA_SOURCE =
-  'function magpiePersonaText(){return ' + JSON.stringify(NATIVE_PERSONA_TEXT) + '}';
+  'function magpiePersonaText(){return ' + asciiJson(NATIVE_PERSONA_TEXT) + '}';
 
 export const NATIVE_WORKSPACE_INSTRUCTIONS = Object.freeze([
   'Call open_workspace when starting work in a project folder without a usable workspace_id, then reuse the returned workspace_id for subsequent operations in that workspace.',

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { patchNativeContextTool, nativeContextToolEnabled, nativeHelperStatements, composerVisibleText } from '../src/native/context-tool.mjs';
 import { fitNativeInput } from '../src/native/budget.mjs';
-import { nativeInstructionsText, nativeManifestFingerprint, NATIVE_PERSONA_TEXT } from '../src/native/manifest.mjs';
+import { nativeInstructionsText, nativeManifestFingerprint, NATIVE_PERSONA_TEXT, NATIVE_PERSONA_SOURCE } from '../src/native/manifest.mjs';
 
 const anchors = [
   'let be=ou(JSON.stringify({version:3,system:d,messages:D}));return{text:[...p,...re,...h,...m,...w,...g,ve,"```text","<codex_context_json>",be,"</codex_context_json>","```",...qe].join(`\n`),images:L,...O}',
@@ -105,6 +105,7 @@ test('the persona helper stays a fixed, provider-safe identity line', async () =
   assert.match(persona, /薯条/);
   assert.doesNotMatch(persona, /CTF|AUTHORIZATION|KILLCHAIN|<!--/, 'local flag text must never reach the page composer');
   assert.doesNotMatch(persona, /x{1000}/);
+  assert.ok(/^[\x20-\x7e]*$/.test(NATIVE_PERSONA_SOURCE), 'the injected helper must stay ASCII after serialization');
 });
 
 test('the emitted instructions equal the manifest that is fingerprinted', () => {

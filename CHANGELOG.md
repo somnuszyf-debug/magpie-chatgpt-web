@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.59 — 2026-12-03
+
+- **The injected persona stays pure ASCII.** 0.5.58 embedded the Chinese
+  identity line as a literal; the generated preload reached the page as
+  `æµ·é¸¥` because that path re-encodes the helper source. Every non-ASCII
+  code point is now `\u`-escaped before it enters the generated file.
+
 ## 0.5.58 — 2026-12-03
 
 - **The web-facing persona is no longer sliced out of `~/.codex/AGENTS.md`.**
