@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { BackendError, AccountGuard, publicError } from './guard.mjs';
 import { ReadClient, productionReadClient } from './http.mjs';
-import { LoginStates, createLoginFlow, sessionCredential, browserRead, DEFAULT_SIGNIN_TIMEOUT_MS, signinWindow } from './browser.mjs';
+import { LoginStates, createLoginFlow, sessionCredential, browserRead, clearStaleChallengeCookies, DEFAULT_SIGNIN_TIMEOUT_MS, signinWindow } from './browser.mjs';
 import { browserProfileOf } from './browser-profile.mjs';
 import { TurnDriver } from './turn.mjs';
 import { ensureNative, hasNative, stopNative } from '../src/native/index.mjs';
@@ -69,7 +69,12 @@ export function createNativeVerificationRecovery(driverFor, { now = Date.now } =
           entry.shown = true;
           // A failed goto must not create a fresh tab on every retry. Leave the
           // page for the user even on cancellation; it may already show a check.
-          if (!entry.navigated) {
+          // A clearance cookie that is present but rejected (exit IP or path
+          // changed) leaves the interstitial spinning without a solvable widget.
+          // Dropping only that state lets Cloudflare issue a fresh challenge;
+          // the sign-in cookies stay untouched.
+          const dropped = await clearStaleChallengeCookies(context, 'https://chatgpt.com');
+          if (!entry.navigated || dropped.length) {
             entry.navigated = true;
             await entry.page.goto('https://chatgpt.com/', { waitUntil: 'domcontentloaded', timeout: 10_000 });
           }

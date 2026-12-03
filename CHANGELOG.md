@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.49 — 2026-12-03
+
+- **The verification window can now actually be solved.** When a 403
+  `chatgpt_security_check` was detected, the recovery page was opened but the
+  rejected `cf_clearance`/`__cf_bm` pair stayed in the profile, so Cloudflare
+  answered with an interstitial that spun on “Checking your Browser…” forever
+  and never rendered a clickable widget. The recovery step now drops only that
+  clearance state (sign-in cookies untouched) and reloads, which makes
+  Cloudflare issue a fresh challenge.
+- The same cleanup is reused by the text route; this closes the gap on the
+  native route.
+- Covered by `test/native-verification-recovery.test.mjs`: a stale clearance is
+  cleared, the session token survives, and a second refusal forces a fresh
+  navigation.
+
 ## 0.5.48 — 2026-12-03
 
 - **Inline `AGENTS.md` no longer survives on image turns.** Codex can append

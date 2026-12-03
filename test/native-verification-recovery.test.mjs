@@ -211,6 +211,32 @@ test('backend coalesces concurrent/repeated refusals, retains visibility and thr
   assert.equal(b.events.filter(event => event[0] === 'page').length, 2);
 });
 
+test('a rejected clearance cookie is dropped so the fresh challenge can be solved', async () => {
+  const cleared = [], visits = [];
+  let now = 0;
+  const page = { isClosed: () => false, async bringToFront() {}, async goto(url) { visits.push(url); } };
+  const context = {
+    async cookies() {
+      return [
+        { name: 'cf_clearance', value: 'stale', domain: '.chatgpt.com', path: '/' },
+        { name: '__Secure-next-auth.session-token', value: 'keep', domain: 'chatgpt.com', path: '/' },
+      ];
+    },
+    async clearCookies(filter) { cleared.push(filter); },
+    async newPage() { return page; },
+  };
+  const driver = { browser: { async setBackground() { return true; }, async run(_profile, run) { return run(context); } } };
+  const recovery = createNativeVerificationRecovery(() => driver, { now: () => now });
+  const command = { profileRoot, auth };
+  assert.deepEqual(await recovery.reveal(command), { shown: true });
+  assert.deepEqual(cleared, [{ name: 'cf_clearance', domain: '.chatgpt.com', path: '/' }]);
+  assert.deepEqual(visits, ['https://chatgpt.com/']);
+  now += 60_000;
+  await recovery.reveal(command);
+  assert.equal(visits.length, 2, 'a rejected clearance forces a fresh navigation');
+  assert.equal(cleared.length, 2);
+});
+
 test('same account in different roots and different profiles never share a verification page', async t => {
   const a = browserFixture(t), b = browserFixture(t);
   const otherRoot = join(tmpdir(), 'native-verification-other');
