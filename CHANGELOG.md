@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.63 — 2026-12-03
+
+- **Image attachments no longer block the turn.** The pinned runtime waited for
+  a `file.processing.completed` event on the CDP upload stream; ChatGPT now
+  finishes the upload through a direct blob PUT and never emits that event, so
+  every turn with an image aborted with "ChatGPT did not accept all prompt
+  attachments". When the upload tracker times out, the turn now checks that
+  every file's `.composer-attachment-surface` tile is visible in the composer
+  and continues; a genuinely rejected file still fails with the original error
+  plus any page alert.
+
 ## 0.5.62 — 2026-12-03
 
 - **The composer carries only the operator's own words.** The short identity

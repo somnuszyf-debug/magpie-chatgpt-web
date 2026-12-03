@@ -77,6 +77,21 @@ const clickSubmit = 'w=!1,C=Me((async()=>{'
 const promptEquivalent = 'promptTextEquivalent(e,t){if(e.length!==t.length)return!1;';
 const promptEquivalentTrimmed = 'promptTextEquivalent(e,t){e=e.trimStart();t=t.trimStart();if(e.length!==t.length)return!1;';
 
+// ChatGPT moved the upload confirmation off the CDP-visible processing stream:
+// the composer tile renders and the message becomes sendable, but the tracked
+// `file.processing.completed` event never arrives, so the turn aborted with
+// "did not accept all prompt attachments". Treat every visible attachment tile
+// as accepted; a real rejection still leaves a tile missing or shows an alert.
+const attachmentTracker = '}catch(u){if(s.throwIfFailed(),n?.aborted)throw u;let d=(await e.locator(\'[role="alert"]\').allInnerTexts().catch(()=>[])).map((p)=>p.replace(/\\s+/g," ").trim()).filter(Boolean);throw Error("ChatGPT did not accept all prompt attachments"+(d.length>0?`: ${d.join(" | ")}`:""))}';
+const attachmentTrackerFallback = '}catch(u){if(s.throwIfFailed(),n?.aborted)throw u;'
+  + 'let magpieMissing=!1;'
+  + 'for(let magpieFile of r){'
+  + 'let magpieTile=i.locator(".composer-attachment-surface[aria-label="+JSON.stringify(magpieFile.name)+"]").first();'
+  + 'if(!(await magpieTile.isVisible().catch(()=>!1))){magpieMissing=!0;break}}'
+  + 'if(!magpieMissing){console.info("[chatgpt-web] upload tracker did not confirm; every attachment is visible in the composer")}'
+  + 'else{let d=(await e.locator(\'[role="alert"]\').allInnerTexts().catch(()=>[])).map((p)=>p.replace(/\\s+/g," ").trim()).filter(Boolean);'
+  + 'throw Error("ChatGPT did not accept all prompt attachments"+(d.length>0?`: ${d.join(" | ")}`:""))}}';
+
 const patches = [
   ['plain/stage composer dispatch', plainDispatch,
     'await this.insertPromptText(e,t,o,!0),await this.assertPromptAttached(e,t,o);return}let l=await this.selectConnector(e,r,i,a,o);'],
@@ -104,6 +119,7 @@ const patches = [
       + 'catch(r){await t.onFailureBeforeCleanup?.(r);throw r}finally{await e.keyboard.press("Escape").catch(()=>{})}}'],
   ['submit button click before Enter fallback', enterSubmit, clickSubmit],
   ['prompt comparison leading-whitespace tolerance', promptEquivalent, promptEquivalentTrimmed],
+  ['attachment tracker fallback', attachmentTracker, attachmentTrackerFallback],
 ];
 
 /** Apply once, after original checksum validation; return source or throw. */
