@@ -341,3 +341,37 @@ test('the image route ignores trailing AGENTS.md context and keeps the real requ
   assert.equal(prepared.system, '');
   assert.deepEqual(prepared.tools, []);
 });
+
+test('the image route strips AGENTS.md appended to the same user message', () => {
+  const prepared = prepare({
+    model: 'chatgpt-web/chatgpt-image',
+    system: 'x'.repeat(200_000),
+    tools: Array.from({ length: 50 }, (_, index) => ({
+      name: `tool_${index}`,
+      description: 'd'.repeat(2_000),
+      input_schema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] },
+    })),
+    messages: [{
+      role: 'user',
+      content: [
+        '[Human]',
+        '生成下班图片',
+        '',
+        '# AGENTS.md instructions for D:\\projects\\github\\magpie',
+        '',
+        '<INSTRUCTIONS>',
+        '@C:\\Users\\Administrator\\.codex\\RTK.md',
+        '海鸥规则',
+        '</INSTRUCTIONS>',
+        '',
+        '--- project-doc ---',
+        '更多工作空间指令',
+      ].join('\n'),
+    }],
+    stream: false,
+  });
+  assert.equal(prepared.prompt, '[Human]\n生成下班图片');
+  assert.deepEqual(prepared.history, [{ role: 'user', content: '生成下班图片' }]);
+  assert.equal(prepared.system, '');
+  assert.deepEqual(prepared.tools, []);
+});

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.48 — 2026-12-03
+
+- **Inline `AGENTS.md` no longer survives on image turns.** Codex can append
+  its workspace instructions to the same user item as the drawing request,
+  rather than as a separate trailing message. The image route now removes
+  known context blocks and truncates at the first `# AGENTS.md instructions
+  for ...` heading before compiling the composer prompt.
+- Covered by `test/wire-prepare.test.mjs` with the real combined shape:
+  `[Human]` + request + inline `AGENTS.md` collapses to the request alone.
+
 ## 0.5.47 — 2026-12-03
 
 - **Trailing Codex context no longer replaces the image request.** Codex can

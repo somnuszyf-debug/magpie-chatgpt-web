@@ -20,30 +20,33 @@ function imageModelSlug(model) {
   return native ? native[1] : provider;
 }
 
-function imageContextMessage(text) {
-  const value = String(text ?? '').trim();
-  if (/^#\s*AGENTS\.md instructions for\b/i.test(value)) return true;
-  return [
-    'INSTRUCTIONS',
-    'environment_context',
-    'permissions instructions',
-    'skills_instructions',
-    'app-context',
-    'user_instructions',
-    'developer_instructions',
-  ].some(name => new RegExp(`^<${name}>[\\s\\S]*<\\/${name}>$`, 'i').test(value));
+const imageContextTags = [
+  'INSTRUCTIONS',
+  'environment_context',
+  'permissions instructions',
+  'skills_instructions',
+  'app-context',
+  'user_instructions',
+  'developer_instructions',
+];
+
+function imagePromptText(text) {
+  let value = String(text ?? '').replace(/\r\n?/g, '\n');
+  for (const name of imageContextTags) {
+    value = value.replace(new RegExp(`<${name}>[\\s\\S]*?<\\/${name}>`, 'gi'), '');
+  }
+  // Codex can append AGENTS.md to the same user item as the drawing request.
+  // Everything from that heading onward is injected context, not the prompt.
+  const contextAt = value.search(/(?:^|\n)[ \t]*#\s*AGENTS\.md instructions for\b/i);
+  if (contextAt >= 0) value = value.slice(0, contextAt);
+  return value.replace(/^\s*\[(?:Human|User)\]\s*\n/i, '').trim();
 }
 
 function imagePrompt(history) {
   for (let index = history.length - 1; index >= 0; index--) {
     const message = history[index];
     if (message.role !== 'user') continue;
-    const content = String(message.content ?? '');
-    if (!content.trim() || imageContextMessage(content)) continue;
-    const prompt = content
-      .replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, '')
-      .replace(/<permissions instructions>[\s\S]*?<\/permissions instructions>/gi, '')
-      .trim();
+    const prompt = imagePromptText(message.content);
     if (prompt) return prompt;
   }
   return '';
