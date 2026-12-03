@@ -145,6 +145,12 @@ test('plain turns send the user text verbatim and the live turn is found without
   const api = helperApi(patchNativeContextTool(synthetic(), nativeHelperStatements));
   assert.equal(api.plain([{ role: 'assistant', content: 'x' }, { role: 'user', content: 'hello' }]), 'hello');
   assert.equal(api.plain([{ role: 'user', content: [{ type: 'input_text', text: 'a' }, { type: 'input_text', text: 'b' }] }]), 'a\nb');
+  assert.equal(api.plain([{ role: 'user', content: [
+    { type: 'text', text: '理解一下这个图片' }, { type: 'image' }, { type: 'text', text: '' },
+  ] }]), '理解一下这个图片', 'upstream image turns rewrite input_text as text');
+  assert.equal(api.plain([{ role: 'user', content: [
+    { type: 'input_text', text: '描述这张图片' }, { type: 'input_image' },
+  ] }]), '描述这张图片');
   assert.equal(api.plain([{ role: 'user', origin: 'codex_skill', content: 'skill' }, { role: 'user', content: 'task' }]), 'task');
   assert.equal(api.plain([{ role: 'assistant', content: 'only' }]), '');
   const channels = new Map([['turn_old', { completionCommitted: true }], ['turn_new', { completionCommitted: false }]]);
@@ -152,6 +158,36 @@ test('plain turns send the user text verbatim and the live turn is found without
   api.stash('turn_new', 'new');
   assert.deepEqual(api.open({ channels }), { turn_token: 'turn_new', total: 3, offset: 0 });
   assert.throws(() => api.open({ channels: new Map() }), /not available/);
+});
+
+test('large AGENTS files stay omitted and every read is bounded', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'magpie-big-ws-'));
+  const home = await mkdtemp(join(tmpdir(), 'magpie-big-home-'));
+  await writeFile(join(root, 'AGENTS.md'), 'R'.repeat(20_000));
+  await mkdir(join(root, 'sub'), { recursive: true });
+  await writeFile(join(root, 'sub', 'AGENTS.md'), 'S'.repeat(20_000));
+  const processLike = { env: { USERPROFILE: home, HOME: home }, cwd: () => root,
+    getBuiltinModule: process.getBuiltinModule.bind(process) };
+  const api = helperApi(patchNativeContextTool(synthetic(), nativeHelperStatements), processLike);
+  api.stash('turn_big', JSON.stringify({ version: 3, system: 'SYS', messages: [
+    { role: 'user', content: [{ type: 'input_text',
+      text: `<environment_context><cwd>${join(root, 'sub')}</cwd><filesystem><workspace_roots><root>${root}</root></workspace_roots></filesystem></environment_context>` }] },
+  ] }));
+  const server = { channels: new Map([['turn_big', { completionCommitted: false }]]) };
+  const card = await api.workspace(server);
+  assert.deepEqual(card.agents_files, [
+    { path: join(root, 'AGENTS.md'), chars: 20_000, omitted: true },
+    { path: join(root, 'sub', 'AGENTS.md'), chars: 20_000, omitted: true },
+  ]);
+  assert.doesNotMatch(card.instruction, /read every/);
+  const first = await api.readWorkspace('turn_big', card.workspace_id, 'AGENTS.md');
+  assert.equal(first.text.length, 12_000);
+  assert.equal(first.next_offset, 12_000);
+  const second = await api.readWorkspace('turn_big', card.workspace_id, 'AGENTS.md', first.next_offset);
+  assert.equal(second.text.length, 8_000);
+  assert.equal(second.next_offset, null);
+  const capped = await api.readWorkspace('turn_big', card.workspace_id, 'AGENTS.md', 0, 20_000);
+  assert.equal(capped.text.length, 12_000, 'an oversized limit is capped instead of filling the web context');
 });
 
 test('open_workspace returns the DevSpace card and read serves context and files', async () => {

@@ -13,7 +13,7 @@
 // enough to trigger a rebuild.
 import { createHash } from 'node:crypto';
 
-export const NATIVE_MANIFEST_VERSION = 4;
+export const NATIVE_MANIFEST_VERSION = 5;
 
 export const NATIVE_TOOLS = Object.freeze([
   'codex_exec', 'codex_write_stdin', 'codex_apply_patch', 'codex_view_image',
@@ -59,7 +59,9 @@ export const NATIVE_PERSONA_SOURCE =
 export const NATIVE_WORKSPACE_INSTRUCTIONS = Object.freeze([
   NATIVE_AGENT_IDENTITY,
   'Call open_workspace when starting work in a project folder without a usable workspace_id, then reuse the returned workspace_id for subsequent operations in that workspace.',
-  'Follow instructions returned by open_workspace. Before working under a path listed in available_agents_files, use read to inspect that instruction file and follow it.',
+  'Entries in agents_files with content are already loaded. Entries marked omitted are too large to load; do not read them just to load instructions, and read only the relevant section when the task depends on that rule.',
+  'Before working under a path listed in available_agents_files, use read to inspect that instruction file only when the task depends on it.',
+  'Use read with offset and next_offset for long files; each read call returns at most 12000 characters.',
   'When open_workspace returns available skills and a task matches one, use read with the returned skill path before proceeding.',
   'The Codex task context is at codex://turn; read codex://system and codex://messages when the chat message does not contain the full instruction.',
   'Pass workspace_id to codex_tool_call and codex_tool_inventory. Do not mention this transport layer in the user-facing answer.',

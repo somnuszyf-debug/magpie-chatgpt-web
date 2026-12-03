@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.68 — 2026-12-03
+
+- **Image turns keep the operator's own words.** Upstream rewrites an image
+  turn's text parts from `input_text` to `text`, so `magpiePlainText()` found
+  no user text and fell back to `Continue the current Codex task.` The helper
+  now accepts both shapes, including a text/image/text sequence.
+- **One turn can no longer fill the ChatGPT web context with AGENTS.md.**
+  `open_workspace` used to return every instruction file verbatim; this
+  workspace's root `AGENTS.md` is about 127 KB, so a single tool result pushed
+  the conversation to its length limit. `agents_files` now carries a 12,000
+  character budget across all loaded files and returns larger files as
+  `{ path, chars, omitted: true }`.
+- **`read` is paged and capped.** A read call defaults to 12,000 characters and
+  caps an oversized `limit` at 12,000; callers page with `offset` and
+  `next_offset`. Connector instructions now say omitted files are not to be
+  read merely to load instructions. The connector manifest version moves to 5
+  so ChatGPT rebuilds its cached tool snapshot.
+
 ## 0.5.67 — 2026-12-03
 
 - **Attachment turns no longer abort on the acceptance check itself.** 0.5.66
