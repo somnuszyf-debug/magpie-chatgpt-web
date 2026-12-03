@@ -95,6 +95,11 @@ test('preload composition checks original bytes before the reference patches', p
   assert.equal(result.loader, 'js');
   assert.ok(result.contents.includes('function replacePlainTextInComposer('));
   assert.ok(result.contents.includes('function removeMermaidPreviewShells('));
+  // The upload tracker's wait() never settles when ChatGPT stops emitting
+  // processing events, so it must be raced with a timeout before the tile
+  // fallback can run.
+  assert.ok(result.contents.includes('magpie-upload-tracker-timeout'));
+  assert.ok(result.contents.includes('upload tracker produced no completion event'));
   assert.ok(result.contents.includes('launchNativeBrowser(ff,'), 'existing preload edits retained');
   await assert.rejects(load(Buffer.concat([bytes, Buffer.from('\n')])), /runtime checksum mismatch/);
 });

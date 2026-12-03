@@ -82,8 +82,20 @@ const promptEquivalentTrimmed = 'promptTextEquivalent(e,t){e=e.trimStart();t=t.t
 // `file.processing.completed` event never arrives, so the turn aborted with
 // "did not accept all prompt attachments". Treat every visible attachment tile
 // as accepted; a real rejection still leaves a tile missing or shows an alert.
+// The tracker's wait() has no timeout of its own, so it must be raced with one:
+// otherwise the catch below is never reached and the turn hangs until Codex
+// cancels it.
+const attachmentWait = 'Promise.all([s.wait(n),';
+const attachmentWaitGuarded = 'Promise.all([(async()=>{'
+  + 'let magpieTracker=s.wait(n);magpieTracker.catch(()=>{});'
+  + 'let magpieOutcome=await Promise.race([magpieTracker,new Promise((magpieResolve)=>setTimeout(()=>magpieResolve("timeout"),30000))]);'
+  + 'if(magpieOutcome==="timeout"){'
+  + 'console.info("[chatgpt-web] upload tracker produced no completion event; falling back to visible attachment tiles");'
+  + 'throw Error("magpie-upload-tracker-timeout")}'
+  + 'return magpieOutcome})(),';
 const attachmentTracker = '}catch(u){if(s.throwIfFailed(),n?.aborted)throw u;let d=(await e.locator(\'[role="alert"]\').allInnerTexts().catch(()=>[])).map((p)=>p.replace(/\\s+/g," ").trim()).filter(Boolean);throw Error("ChatGPT did not accept all prompt attachments"+(d.length>0?`: ${d.join(" | ")}`:""))}';
 const attachmentTrackerFallback = '}catch(u){if(s.throwIfFailed(),n?.aborted)throw u;'
+  + 'if(!u||u.message!=="magpie-upload-tracker-timeout")throw u;'
   + 'let magpieMissing=!1;'
   + 'for(let magpieFile of r){'
   + 'let magpieTile=i.locator(".composer-attachment-surface[aria-label="+JSON.stringify(magpieFile.name)+"]").first();'
@@ -119,6 +131,7 @@ const patches = [
       + 'catch(r){await t.onFailureBeforeCleanup?.(r);throw r}finally{await e.keyboard.press("Escape").catch(()=>{})}}'],
   ['submit button click before Enter fallback', enterSubmit, clickSubmit],
   ['prompt comparison leading-whitespace tolerance', promptEquivalent, promptEquivalentTrimmed],
+  ['attachment tracker wait timeout', attachmentWait, attachmentWaitGuarded],
   ['attachment tracker fallback', attachmentTracker, attachmentTrackerFallback],
 ];
 

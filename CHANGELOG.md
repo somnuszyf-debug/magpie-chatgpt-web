@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.64 — 2026-12-03
+
+- **Attachment turns no longer hang.** 0.5.63 only handled a rejected upload
+  tracker, but the tracker's `wait()` has no timeout: when ChatGPT stops
+  emitting `file.processing.completed` and never errors, the promise never
+  settles and the turn sat in the composer until Codex cancelled it. The wait
+  is now raced with a 30s timeout; on timeout the turn checks that every
+  attachment tile is visible and continues. Real tracker errors (quota, HTTP
+  failure) still surface unchanged.
+
 ## 0.5.63 — 2026-12-03
 
 - **Image attachments no longer block the turn.** The pinned runtime waited for
