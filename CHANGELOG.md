@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.65 — 2026-12-03
+
+- **Attachment turns submit in seconds.** 0.5.64 added a timeout, but the turn
+  still waited 30s for an upload event ChatGPT no longer sends, and Codex
+  cancels a turn that produces no first token within ~28s. The tracker's
+  `wait()` is no longer awaited at all: the composer attachment tile renders in
+  ~10s and is the authoritative acceptance signal, so the turn submits as soon
+  as every tile is visible. Hard tracker errors (quota, HTTP failure) still
+  surface through `throwIfFailed()`, and a missing tile still fails with the
+  original error plus any page alert.
+
 ## 0.5.64 — 2026-12-03
 
 - **Attachment turns no longer hang.** 0.5.63 only handled a rejected upload
