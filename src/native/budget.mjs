@@ -137,14 +137,14 @@ export function lastUserText(input) {
     if (!message || message.role !== 'user' || message.origin === 'codex_skill') continue;
     const content = message.content;
     if (typeof content === 'string') {
-      const text = composerText(content);
+      const text = composerText(trimLibraryText(content));
       if (text) return text;
     }
     if (Array.isArray(content)) {
       const text = content
         .filter(part => part && part.type === 'input_text' && typeof part.text === 'string')
         .map(part => part.text).join('\n');
-      const visible = composerText(text);
+      const visible = composerText(trimLibraryText(text));
       if (visible) return visible;
     }
   }

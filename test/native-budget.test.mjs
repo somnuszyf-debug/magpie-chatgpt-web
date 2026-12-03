@@ -137,3 +137,14 @@ test('an unterminated environment block is hidden from the composer', () => {
   assert.equal(result.estimate.composerChars, '描述这张图片'.length);
   assert.ok(result.body.input[0].content[0].text.includes('<environment_context>'));
 });
+
+test('an image-only turn never falls back to the AGENTS envelope', () => {
+  const agents = '# AGENTS.md instructions for D:\\projects\\github\\magpie\n<INSTRUCTIONS>\n'
+    + '<!-- magpie:begin -->\n' + 'x'.repeat(50_000) + '\n<!-- magpie:end -->\n</INSTRUCTIONS>';
+  const imageOnly = { type: 'message', role: 'user', content: [{ type: 'input_image', image_url: 'data:image/png;base64,AAAA' }] };
+  const estimate = measureNativeInput({ instructions: '', input: [message(agents), imageOnly], tools: [] });
+  assert.equal(estimate.composerChars, 0);
+  assert.equal(estimate.composerTokens, 0);
+  const mixed = measureNativeInput({ instructions: '', input: [message(agents + '\n\n[Human]\n描述这张图片\n')], tools: [] });
+  assert.equal(mixed.composerChars, '[Human]\n描述这张图片'.length);
+});

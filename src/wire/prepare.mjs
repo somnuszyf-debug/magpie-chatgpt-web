@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { BackendError } from '../../backend/guard.mjs';
 import { errors } from '../errors.mjs';
-import { checkToolDefinitions } from '../tool-emulation.mjs';
+import { checkToolDefinitions, sanitizeToolSchemas } from '../tool-emulation.mjs';
 import { compile } from '../../backend/prompt.mjs';
 import { IMAGE_MODEL } from '../../backend/site-adapter/images.mjs';
 import { workSelectionPlans } from '../../backend/site-adapter/compatibility.mjs';
@@ -209,7 +209,9 @@ export function prepare(request, headers = new Headers()) {
   if (!request || typeof request.model !== 'string' || !request.model || !Array.isArray(request.messages) || !request.messages.length) throw new BackendError('invalidRequest');
   if (request.max_tokens !== undefined && (!Number.isSafeInteger(request.max_tokens) || request.max_tokens <= 0)) throw new BackendError('invalidRequest');
   if (request.stop_sequences !== undefined && (!Array.isArray(request.stop_sequences) || request.stop_sequences.some(stop => typeof stop !== 'string' || !stop.length))) throw new BackendError('invalidRequest');
-  const tools = request.tools ?? [];
+  const tools = sanitizeToolSchemas(request.tools ?? [], keywords => {
+    console.warn('[chatgpt-web] schema_keywords_dropped ' + JSON.stringify({ keywords }));
+  });
   checkToolDefinitions(tools);
   let toolChoice = request.tool_choice ?? { type: 'auto' };
   let toolExposureReason = request.tool_choice === undefined ? 'host-auto' : 'host-choice';

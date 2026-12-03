@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.57 — 2026-12-03
+
+- **The composer only ever receives the operator's own text.** An image-only
+  turn has no text of its own, so the composer scan fell through to the previous
+  user message — the workspace `# AGENTS.md …` envelope plus the Magpie Library
+  block — and typed that into the page. `composerVisibleText` now drops the
+  AGENTS envelope, the Library block and the environment block for both the
+  send path and the composer measurement, so the two always agree.
+- **Unknown tool-schema keywords are dropped instead of failing the turn.**
+  A host or MCP tool catalogue can carry keys that are not JSON Schema; ChatGPT
+  Web refuses the whole request, and the local preflight failed every turn with
+  `unsupported-keyword: other`. `sanitizeToolSchemas` strips those keys (and
+  logs their names once) while the known, semantics-bearing keywords stay
+  fatal.
+
 ## 0.5.56 — 2026-12-03
 
 - **The environment block is filtered from the composer, not from the request.**

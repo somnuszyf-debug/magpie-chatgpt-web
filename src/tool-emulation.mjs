@@ -15,6 +15,11 @@ const patternTest = new Script("new RegExp(pattern, 'u').test(value)");
 const bounds = ['minLength', 'maxLength', 'minProperties', 'maxProperties', 'minItems', 'maxItems'];
 const numeric = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'];
 const supported = new Set([...annotations, ...bounds, ...numeric, 'pattern', '$ref', '$defs', 'definitions', 'type', 'const', 'enum', 'properties', 'required', 'additionalProperties', 'items', 'uniqueItems', 'allOf', 'anyOf', 'oneOf', 'not']);
+// Constraints ChatGPT Web rejects and this bridge cannot emulate. They stay
+// fatal so a turn never silently loses validation the host depends on.
+const rejected = new Set(['$id', 'multipleOf', 'patternProperties', 'dependentRequired', 'dependentSchemas',
+  'unevaluatedProperties', 'prefixItems', 'contains', 'minContains', 'maxContains', 'if', 'then', 'else',
+  'propertyNames', 'contentEncoding', 'contentMediaType', 'additionalItems', 'nullable']);
 
 function reference(root, ref) {
   if (ref === '#') return root;
@@ -42,7 +47,7 @@ export function checkSchema(root) {
     if (visited.has(schema)) return;
     visited.add(schema);
     const unsupportedKey = Object.keys(schema).find(key => !supported.has(key));
-    if (unsupportedKey) invalid('unsupported-keyword', ['$id','multipleOf','patternProperties','dependentRequired','dependentSchemas','unevaluatedProperties','prefixItems','contains','minContains','maxContains','if','then','else','propertyNames','contentEncoding','contentMediaType','additionalItems','nullable'].includes(unsupportedKey) ? unsupportedKey : 'other');
+    if (unsupportedKey) invalid('unsupported-keyword', rejected.has(unsupportedKey) ? unsupportedKey : 'other');
     for (const key of ['$schema', 'format']) if (schema[key] !== undefined && typeof schema[key] !== 'string') invalid();
     if (schema.pattern !== undefined) {
       if (typeof schema.pattern !== 'string' || schema.pattern.length > 4096) invalid();
@@ -71,6 +76,80 @@ export function checkSchema(root) {
     if (schema.uniqueItems !== undefined && typeof schema.uniqueItems !== 'boolean') invalid();
   };
   visit(root, 0);
+}
+
+// Tool catalogues from MCP servers and host extensions sometimes carry keys
+// that are not JSON Schema at all. ChatGPT Web refuses the whole request when
+// it meets one, so drop those keys from the copy the browser sees while the
+// host keeps validating arguments against its own original definition.
+function sanitizeSchemaNode(node, dropped) {
+  if (!node || typeof node !== 'object' || Array.isArray(node)) return node;
+  let current = node;
+  for (const key of Object.keys(node)) {
+    if (supported.has(key) || rejected.has(key)) continue;
+    dropped.add(key);
+    if (current === node) current = { ...node };
+    delete current[key];
+  }
+  const replace = (holder, key, value) => {
+    if (value === holder[key]) return holder;
+    const copy = { ...holder };
+    copy[key] = value;
+    return copy;
+  };
+  for (const key of ['properties', '$defs', 'definitions']) {
+    const group = current[key];
+    if (!group || typeof group !== 'object' || Array.isArray(group)) continue;
+    let updated = null;
+    for (const [name, child] of Object.entries(group)) {
+      const scrubbed = sanitizeSchemaNode(child, dropped);
+      if (scrubbed === child) continue;
+      updated ??= { ...group };
+      updated[name] = scrubbed;
+    }
+    if (updated) current = replace(current, key, updated);
+  }
+  for (const key of ['allOf', 'anyOf', 'oneOf']) {
+    const list = current[key];
+    if (!Array.isArray(list)) continue;
+    let updated = null;
+    list.forEach((child, index) => {
+      const scrubbed = sanitizeSchemaNode(child, dropped);
+      if (scrubbed === child) return;
+      updated ??= list.slice();
+      updated[index] = scrubbed;
+    });
+    if (updated) current = replace(current, key, updated);
+  }
+  for (const key of ['items', 'additionalProperties', 'not']) {
+    const child = current[key];
+    if (child === undefined) continue;
+    current = replace(current, key, sanitizeSchemaNode(child, dropped));
+  }
+  return current;
+}
+
+const reportedSchemaKeys = new Set();
+
+export function sanitizeToolSchemas(tools, onDrop) {
+  if (!Array.isArray(tools) || !tools.length) return tools;
+  const dropped = new Set();
+  let changed = false;
+  const next = tools.map(tool => {
+    if (!tool || typeof tool !== 'object' || !tool.input_schema) return tool;
+    const schema = sanitizeSchemaNode(tool.input_schema, dropped);
+    if (schema === tool.input_schema) return tool;
+    changed = true;
+    return { ...tool, input_schema: schema };
+  });
+  if (dropped.size) {
+    const fresh = [...dropped].filter(key => !reportedSchemaKeys.has(key));
+    fresh.forEach(key => reportedSchemaKeys.add(key));
+    if (fresh.length && typeof onDrop === 'function') {
+      onDrop(fresh.map(key => String(key).replace(/[^A-Za-z0-9$_.-]/g, '').slice(0, 64)).filter(Boolean));
+    }
+  }
+  return changed ? next : tools;
 }
 
 function canonical(value, budget, depth = 0) {

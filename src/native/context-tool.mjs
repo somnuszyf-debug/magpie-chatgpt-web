@@ -25,6 +25,31 @@ import {
   NATIVE_WORKSPACE_INSTRUCTIONS,
 } from './manifest.mjs';
 
+export function nativeContextToolEnabled(env = process.env) {
+  const value = String(env?.MAGPIE_CONTEXT_TOOL ?? '').trim().toLowerCase();
+  return value !== '0' && value !== 'false' && value !== 'off' && value !== 'no';
+}
+
+// The browser composer must only ever receive what the operator typed. Codex
+// packs the workspace AGENTS.md envelope and the Magpie Library block into the
+// same user message, and an image-only turn has no text of its own, so the
+// fallback scan can otherwise land on the instructions envelope. Keep this
+// self-contained: patchNativeContextTool is stringified into the preload and
+// has no module scope there.
+export function composerVisibleText(value) {
+  var text = String(value || '');
+  text = text.replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, '');
+  text = text.replace(/# AGENTS\.md instructions for[^\n]*\n[\s\S]*?<\/INSTRUCTIONS>/i, '');
+  text = text.replace(/<!--\s*magpie:begin\b[\s\S]*?<!--\s*magpie:end\s*-->/gi, '');
+  var agents = /# AGENTS\.md instructions for[^\n]*\n/i.exec(text);
+  if (agents) text = text.slice(0, agents.index);
+  var library = /<!--\s*magpie:begin\b/i.exec(text);
+  if (library) text = text.slice(0, library.index);
+  var environment = /<environment_context\b/i.exec(text);
+  if (environment) text = text.slice(0, environment.index);
+  return text.trim();
+}
+
 // Emitted into the preload as a string, so the helper text and the fingerprint
 // in provision.mjs come from the same source instead of two drifting copies.
 //
@@ -32,24 +57,22 @@ import {
 // preload, where no module scope exists. The statements therefore have to be
 // passed in as a value; a closure reference here is a ReferenceError at runtime
 // startup, which silently drops the whole native path to the text fallback.
+export const COMPOSER_CLEAN_SOURCE = composerVisibleText.toString();
+
 export const nativeHelperStatements = Object.freeze({
   globalInstructions: NATIVE_GLOBAL_INSTRUCTIONS_SOURCE,
   persona: NATIVE_PERSONA_SOURCE,
+  composerClean: COMPOSER_CLEAN_SOURCE,
   nativeInstructions: 'function magpieNativeInstructions(){var g=magpieGlobalInstructions();return['
     + `g?${JSON.stringify(NATIVE_GLOBAL_HEADER)}+g:"",`
     + NATIVE_WORKSPACE_INSTRUCTIONS.map(line => JSON.stringify(line)).join(',')
     + '].filter(Boolean).join(" ")}',
 });
 
-export function nativeContextToolEnabled(env = process.env) {
-  const value = String(env?.MAGPIE_CONTEXT_TOOL ?? '').trim().toLowerCase();
-  return value !== '0' && value !== 'false' && value !== 'off' && value !== 'no';
-}
-
 export function patchNativeContextTool(source, helpers) {
   if (typeof source !== 'string') throw new TypeError('Native context tool requires source text');
   if (!helpers || typeof helpers.globalInstructions !== 'string' || typeof helpers.nativeInstructions !== 'string'
-    || typeof helpers.persona !== 'string')
+    || typeof helpers.persona !== 'string' || typeof helpers.composerClean !== 'string')
     throw new TypeError('Native context tool requires helper statements; the preload has no module scope to read them from');
   // Local on purpose: this function is stringified into the preload.
   const helperLine = statement => (statement.endsWith('}') ? statement : `${statement}}`)
@@ -147,9 +170,7 @@ export function patchNativeContextTool(source, helpers) {
     + 'if(!k)throw Error("Codex context is not available for this turn");return k}'
     + 'function magpieOpenTurnContext(b){var k=magpieActiveTurnToken(b);'
     + 'var j=__magpieTurnContexts.get(k);return{turn_token:k,total:j.length,offset:0}}'
-    + 'function magpiePlainText(M){var clean=function(s){var v=String(s||"")'
-    + '.replace(/<environment_context>[\\s\\S]*?<\\/environment_context>/g,"");'
-    + 'var o=v.search(/<environment_context\\b/i);return(o>=0?v.slice(0,o):v).trim()};'
+    + 'function magpiePlainText(M){var clean=' + helpers.composerClean + ';'
     + 'for(var i=M.length-1;i>=0;i--){var m=M[i];'
     + 'if(!m||m.role!=="user"||m.origin==="codex_skill")continue;var c=m.content;'
     + 'if(typeof c==="string"){var s=clean(c);if(s)return s}'

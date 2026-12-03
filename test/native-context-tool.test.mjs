@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { patchNativeContextTool, nativeContextToolEnabled, nativeHelperStatements } from '../src/native/context-tool.mjs';
+import { patchNativeContextTool, nativeContextToolEnabled, nativeHelperStatements, composerVisibleText } from '../src/native/context-tool.mjs';
 import { fitNativeInput } from '../src/native/budget.mjs';
 import { nativeInstructionsText, nativeManifestFingerprint } from '../src/native/manifest.mjs';
 
@@ -24,6 +24,17 @@ const anchors = [
   '"Copy turn_token exactly from the current request: turn_ followed by 32 case-sensitive characters. Do not guess or reuse an earlier token."',
   '.describe("Opaque capability for this request. Copy the complete turn_token from the current request unchanged, including case, hyphens and underscores. Never infer it from another turn or from an error.")',
 ];
+
+test('composer text never carries the AGENTS envelope or the Library block', () => {
+  const envelope = '# AGENTS.md instructions for D:\\projects\\github\\magpie\n<INSTRUCTIONS>\n'
+    + '<!-- magpie:begin -->\n# Seagull\n' + 'x'.repeat(20_000) + '\n<!-- magpie:end -->\n</INSTRUCTIONS>';
+  assert.equal(composerVisibleText(envelope), '');
+  assert.equal(composerVisibleText(envelope + '\n\n[Human]\n生成下班图片\n'), '[Human]\n生成下班图片');
+  assert.equal(composerVisibleText('[Human]\n生成下班图片\n\n' + envelope), '[Human]\n生成下班图片');
+  const clipped = '# AGENTS.md instructions for D:\\projects\\github\\magpie\n<INSTRUCTIONS>\n' + 'x'.repeat(1000);
+  assert.equal(composerVisibleText(clipped), '');
+  assert.equal(composerVisibleText('描述这张图片\n<environment_context><cwd>D:\\x</cwd></environment_context>'), '描述这张图片');
+});
 
 function synthetic() {
   return `/* pinned cli */\n${anchors.join('\n')}\n`;
