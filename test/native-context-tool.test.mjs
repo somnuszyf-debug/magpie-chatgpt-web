@@ -248,3 +248,17 @@ test('pinned CLI keeps all context tool anchors', { skip: !process.env.NATIVE_RE
   assert.match(out, /magpieRegisterWorkspaceTools/);
   assert.match(out, /open_workspace/);
 });
+
+test('the composer text drops the environment block but keeps the operator message', () => {
+  const out = patchNativeContextTool(synthetic(), nativeHelperStatements);
+  const api = helperApi(out);
+  const environment = '<environment_context>\n  <cwd>D:\\projects\\github\\magpie</cwd>\n</environment_context>';
+  assert.equal(api.plain([{ role: 'user', content: [{ type: 'input_text', text: environment }] }]), '');
+  assert.equal(api.plain([
+    { role: 'user', content: [{ type: 'input_text', text: environment }] },
+    { role: 'user', content: [{ type: 'input_text', text: '描述这张图片\n' }, { type: 'input_image' }] },
+  ]), '描述这张图片');
+  assert.equal(api.plain([{ role: 'user', content: '描述这张图片\n\n' + environment }]), '描述这张图片');
+  assert.equal(api.env({ messages: [{ role: 'user', content: [{ type: 'input_text', text: environment }] }] }).cwd,
+    'D:\\projects\\github\\magpie', 'the cwd must still be readable for workspace opening');
+});

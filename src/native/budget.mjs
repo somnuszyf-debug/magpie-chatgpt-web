@@ -36,17 +36,19 @@ const LIBRARY_BLOCK_OPEN = /<!--\s*magpie:begin\b/i;
 // composer instead of travelling beside the operator's own message.
 const AGENTS_ENVELOPE = /# AGENTS\.md instructions for[^\n]*\n[\s\S]*?<\/INSTRUCTIONS>/i;
 const AGENTS_ENVELOPE_OPEN = /# AGENTS\.md instructions for[^\n]*\n/i;
-// Codex also ships the turn's environment block as part of the same user
-// message. It is host metadata (cwd, shell, sandbox), not something the
-// operator typed, so it must not sit in the browser composer either.
+// The environment block stays in the request: the runtime reads the cwd from it
+// to open the workspace. It is host metadata, so it is stripped from the text
+// that goes to the composer, and the measurement must use the same rule.
 const ENVIRONMENT_BLOCK = /<environment_context>[\s\S]*?<\/environment_context>/gi;
-const ENVIRONMENT_OPEN = /<environment_context\b/i;
 
+function composerText(text) {
+  const closed = text.replace(ENVIRONMENT_BLOCK, '');
+  const open = /<environment_context\b/i.exec(closed);
+  return (open ? closed.slice(0, open.index) : closed).trim();
+}
 function trimLibraryText(text) {
   if (typeof text !== 'string') return text;
-  const carriesEnvelope = text.includes('# AGENTS.md instructions');
-  const carriesEnvironment = text.includes('<environment_context');
-  if (!text.includes('magpie:begin') && !carriesEnvelope && !carriesEnvironment) return text;
+  if (!text.includes('magpie:begin') && !text.includes('# AGENTS.md instructions')) return text;
   let next = text;
   // A normal turn carries the complete envelope; drop it in one piece so the
   // operator's text before it and anything after it survive.
@@ -64,9 +66,6 @@ function trimLibraryText(text) {
       next = next.slice(0, header.index) + next.slice(end);
     }
   }
-  next = next.replace(ENVIRONMENT_BLOCK, '');
-  const openEnvironment = ENVIRONMENT_OPEN.exec(next);
-  if (openEnvironment) next = next.slice(0, openEnvironment.index);
   const closed = next.replace(LIBRARY_BLOCK, '');
   if (closed !== next) {
     next = closed;
@@ -137,12 +136,16 @@ export function lastUserText(input) {
     const message = input[index];
     if (!message || message.role !== 'user' || message.origin === 'codex_skill') continue;
     const content = message.content;
-    if (typeof content === 'string' && content.trim()) return content;
+    if (typeof content === 'string') {
+      const text = composerText(content);
+      if (text) return text;
+    }
     if (Array.isArray(content)) {
       const text = content
         .filter(part => part && part.type === 'input_text' && typeof part.text === 'string')
         .map(part => part.text).join('\n');
-      if (text.trim()) return text;
+      const visible = composerText(text);
+      if (visible) return visible;
     }
   }
   return '';

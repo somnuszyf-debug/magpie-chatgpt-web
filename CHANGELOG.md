@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.56 — 2026-12-03
+
+- **The environment block is filtered from the composer, not from the request.**
+  0.5.55 removed `<environment_context>` from the request, but the runtime reads
+  the cwd from that block, so every turn failed with `missing cwd in trusted
+  Codex environment context`. The block now stays in the request and is stripped
+  only from the text `magpiePlainText` sends to the browser; the composer
+  measurement applies the same rule, so `composerChars` matches what the page
+  receives.
+
 ## 0.5.55 — 2026-12-03
 
 - **The environment block is no longer shipped as the operator's message.**
