@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.69 — 2026-12-03
+
+- **The composer no longer shows Codex's attachment preamble or image
+  markers.** An attachment turn arrived as `# Files mentioned by the user: …
+  ## My request: …` plus `<image name=… path=…> … </image>` text blocks, and
+  the native composer forwarded all of it. `composerVisibleText` now keeps only
+  the body after `## My request:` and drops the image markers, so the page
+  receives exactly what the operator typed while the image still travels as a
+  real attachment.
+
 ## 0.5.68 — 2026-12-03
 
 - **Image turns keep the operator's own words.** Upstream rewrites an image

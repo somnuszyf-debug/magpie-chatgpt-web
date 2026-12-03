@@ -38,6 +38,18 @@ export function nativeContextToolEnabled(env = process.env) {
 // has no module scope there.
 export function composerVisibleText(value) {
   var text = String(value || '');
+  // Codex prefixes attachment turns with a generated preamble and wraps every
+  // image in <image name=...> ... </image> markers. Neither is the operator's
+  // own words, so the composer and the submitted message must drop them.
+  var mention = /(?:^|\n)[ \t]*#\s*Files mentioned by the user:[ \t]*(?:\n|$)/i.exec(text);
+  if (mention) {
+    var rest = text.slice(mention.index + mention[0].length);
+    var request = /(?:^|\n)[ \t]*##\s*My request:[ \t]*(?:\n|$)/i.exec(rest);
+    text = request ? rest.slice(request.index + request[0].length) : rest;
+  }
+  text = text.replace(/<image\b[^>]*\bname\s*=[^>]*>[\s\S]*?<\/image>/gi, '');
+  text = text.replace(/<image\b[^>]*\bname\s*=[^>]*>/gi, '');
+  text = text.replace(/<\/image>/gi, '');
   text = text.replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, '');
   text = text.replace(/# AGENTS\.md instructions for[^\n]*\n[\s\S]*?<\/INSTRUCTIONS>/i, '');
   text = text.replace(/<!--\s*magpie:begin\b[\s\S]*?<!--\s*magpie:end\s*-->/gi, '');
