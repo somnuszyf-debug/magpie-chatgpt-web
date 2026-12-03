@@ -320,3 +320,24 @@ test('provider-prefixed and native image ids still collapse to the one-sentence 
     assert.equal(prepared.system, '', model);
   }
 });
+
+test('the image route ignores trailing AGENTS.md context and keeps the real request', () => {
+  const prepared = prepare({
+    model: 'chatgpt-web/chatgpt-image',
+    system: 'x'.repeat(200_000),
+    tools: Array.from({ length: 50 }, (_, index) => ({
+      name: `tool_${index}`,
+      description: 'd'.repeat(2_000),
+      input_schema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] },
+    })),
+    messages: [
+      { role: 'user', content: '生成下班图片' },
+      { role: 'user', content: '# AGENTS.md instructions for D:\\projects\\github\\magpie\n\n<INSTRUCTIONS>\n海鸥规则\n</INSTRUCTIONS>' },
+    ],
+    stream: false,
+  });
+  assert.equal(prepared.prompt, '[Human]\n生成下班图片');
+  assert.deepEqual(prepared.history, [{ role: 'user', content: '生成下班图片' }]);
+  assert.equal(prepared.system, '');
+  assert.deepEqual(prepared.tools, []);
+});

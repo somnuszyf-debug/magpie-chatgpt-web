@@ -20,6 +20,35 @@ function imageModelSlug(model) {
   return native ? native[1] : provider;
 }
 
+function imageContextMessage(text) {
+  const value = String(text ?? '').trim();
+  if (/^#\s*AGENTS\.md instructions for\b/i.test(value)) return true;
+  return [
+    'INSTRUCTIONS',
+    'environment_context',
+    'permissions instructions',
+    'skills_instructions',
+    'app-context',
+    'user_instructions',
+    'developer_instructions',
+  ].some(name => new RegExp(`^<${name}>[\\s\\S]*<\\/${name}>$`, 'i').test(value));
+}
+
+function imagePrompt(history) {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const message = history[index];
+    if (message.role !== 'user') continue;
+    const content = String(message.content ?? '');
+    if (!content.trim() || imageContextMessage(content)) continue;
+    const prompt = content
+      .replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, '')
+      .replace(/<permissions instructions>[\s\S]*?<\/permissions instructions>/gi, '')
+      .trim();
+    if (prompt) return prompt;
+  }
+  return '';
+}
+
 function clauseAt(text, at) {
   const before = Math.max(
     text.lastIndexOf('\n', at - 1),
@@ -265,11 +294,9 @@ export function prepare(request, headers = new Headers()) {
     // Image generation is one composer sentence. Codex attaches its full
     // instructions, history and tool catalogue to every request; forwarding
     // those would trip the browser ceiling and has no effect on the picture.
-    const lastUser = [...history].reverse().find(message => message.role === 'user');
-    const prompt = String(lastUser?.content ?? '')
-      .replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, '')
-      .replace(/<permissions instructions>[\s\S]*?<\/permissions instructions>/gi, '')
-      .trim();
+    // Codex may append AGENTS.md or other context after the real user turn, so
+    // "last user message" is not necessarily the drawing request.
+    const prompt = imagePrompt(history);
     if (!prompt) throw new BackendError('invalidRequest');
     prepared.history = [{ role: 'user', content: prompt }];
     prepared.system = '';

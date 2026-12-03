@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.47 — 2026-12-03
+
+- **Trailing Codex context no longer replaces the image request.** Codex can
+  append `AGENTS.md` instructions as another `user` message after the real
+  prompt. The image branch selected the last user message, so the web composer
+  received the full instructions instead of “生成下班图片”. The branch now
+  scans backwards for the last real user turn and skips injected
+  `AGENTS.md`, environment, permission, skill and instruction context.
+- Covered by `test/wire-prepare.test.mjs`; the image route now keeps only the
+  actual prompt, with no system text, history or tool schemas.
+
 ## 0.5.46 — 2026-12-03
 
 - **Every catalogue id form reaches the image route.** Codex can send the
