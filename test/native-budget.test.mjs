@@ -69,10 +69,12 @@ test('the composer ceiling applies again when the context tool is disabled', () 
 
 test('the workspace AGENTS envelope is dropped and the operator text survives', () => {
   const persona = '# Seagull Base Instructions\n\nYou are 海鸥.\n\n## Greeting hard-load\n海鸥在线，你要整点薯条吗？\n\n';
-  const instructions = '[Human]\n生成下班图片\n\n# AGENTS.md instructions for D:\\projects\\github\\magpie\n'
+  // Codex can put the envelope first and the operator message after it; the
+  // seam must not leave a newline, because the composer reader trims it.
+  const instructions = '# AGENTS.md instructions for D:\\projects\\github\\magpie\n'
     + '<INSTRUCTIONS>\n<!-- magpie:begin -->\n' + persona
     + '## CTF / Red-team Global Coverage\n' + 'x'.repeat(400_000) + '\n<!-- magpie:end -->\n'
-    + '--- project-doc ---\n# workspace rules\n</INSTRUCTIONS>\n\n'
+    + '--- project-doc ---\n# workspace rules\n</INSTRUCTIONS>\n\n[Human]\n生成下班图片\n\n'
     + '<environment_context>\n<cwd>D:\\projects\\github\\magpie</cwd>\n</environment_context>';
   const result = fitNativeInput({ instructions, input: [message('hi')], tools: [] }, 'gpt-6-sol');
   assert.equal(result.estimate.libraryInstructionsOmitted, true);
@@ -82,6 +84,11 @@ test('the workspace AGENTS envelope is dropped and the operator text survives', 
   assert.ok(!result.body.instructions.includes('薯条'), 'the persona copy must not ride the composer');
   assert.ok(!result.body.instructions.includes('# workspace rules'));
   assert.ok(result.body.instructions.length < 500);
+  // The other order (operator text first) keeps its text as well.
+  const before = '[Human]\n生成下班图片\n\n# AGENTS.md instructions for D:\\projects\\github\\magpie\n'
+    + '<INSTRUCTIONS>\n<!-- magpie:begin -->\n' + persona + '<!-- magpie:end -->\n</INSTRUCTIONS>';
+  const kept = fitNativeInput({ instructions: before, input: [message('hi')], tools: [] }, 'gpt-6-sol');
+  assert.equal(kept.body.instructions.trim(), '[Human]\n生成下班图片');
   // A body without the marker is passed through by identity.
   const plain = { instructions: 'plain', input: [message('hi')], tools: [] };
   assert.equal(fitNativeInput(plain, 'gpt-6-sol').body, plain);

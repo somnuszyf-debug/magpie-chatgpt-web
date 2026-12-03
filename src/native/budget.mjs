@@ -42,18 +42,20 @@ function trimLibraryText(text) {
   // A normal turn carries the complete envelope; drop it in one piece so the
   // operator's text before it and the environment context after it survive.
   const envelope = AGENTS_ENVELOPE.exec(text);
-  if (envelope) return text.slice(0, envelope.index) + text.slice(envelope.index + envelope[0].length);
+  // The browser's composer reader trims leading whitespace, so the seam left by
+  // a removed envelope must not become the new first character of the turn.
+  if (envelope) return (text.slice(0, envelope.index) + text.slice(envelope.index + envelope[0].length)).trimStart();
   const header = AGENTS_ENVELOPE_OPEN.exec(text);
   if (header) {
     const environment = /<environment_context>/i.exec(text.slice(header.index));
     const end = environment ? header.index + environment.index : text.length;
-    return text.slice(0, header.index) + text.slice(end);
+    return (text.slice(0, header.index) + text.slice(end)).trimStart();
   }
   const closed = text.replace(LIBRARY_BLOCK, '');
-  if (closed !== text) return closed;
+  if (closed !== text) return closed.trimStart();
   const open = LIBRARY_BLOCK_OPEN.exec(text);
   if (!open) return text;
-  return text.slice(0, open.index);
+  return text.slice(0, open.index).trimStart();
 }
 
 function trimLibraryDeep(value) {
