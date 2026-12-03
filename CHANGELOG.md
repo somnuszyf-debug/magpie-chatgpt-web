@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.60 — 2026-12-03
+
+- **Temporary chats bootstrap the persona through a tool call.** A temporary
+  chat drops the connector instruction snapshot, so the first message now ends
+  with one short line: call `open_workspace`, read the returned `AGENTS.md`
+  files, follow them. The instruction text itself travels as a tool result and
+  never enters the composer as message input. Normal chats keep using the
+  connector instructions.
+
 ## 0.5.59 — 2026-12-03
 
 - **The injected persona stays pure ASCII.** 0.5.58 embedded the Chinese
