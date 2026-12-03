@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.58 — 2026-12-03
+
+- **The web-facing persona is no longer sliced out of `~/.codex/AGENTS.md`.**
+  The first turn of every conversation prepended the Seagull head of that file
+  — the always-on flag block, CTF global coverage and kill-chain wording — to
+  the operator's own message. ChatGPT Web moderates message input, so a
+  one-line request came back as “系统检测到您当前输入的信息存在敏感内容”.
+  The preload now sends a fixed, short identity line (海鸥 + tone + greeting
+  contract) and never copies local instruction text into the composer.
+
 ## 0.5.57 — 2026-12-03
 
 - **The composer only ever receives the operator's own text.** An image-only

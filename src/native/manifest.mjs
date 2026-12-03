@@ -33,27 +33,17 @@ export const NATIVE_GLOBAL_INSTRUCTIONS_SOURCE =
   + 'return text.length>6000?text.slice(0,6000)+"\\n[global instructions truncated at 6000 characters; read the full file with read when needed]":text'
   + '}catch{return ""}}';
 
-// The persona header that must survive the composer budget: identity, always-on
-// rules and the greeting contract. The full Library block is ~97 KB and cannot
-// fit a 45K-token composer, but dropping all of it left the page model with no
-// Codex identity at all (it answered "在呢！有什么我可以帮你？"), so the head of
-// the block travels with the first message of every conversation.
-export const NATIVE_PERSONA_MAX_CHARS = 2400;
-export const NATIVE_PERSONA_SECTION = '## CTF / Red-team Global Coverage';
+// The persona is the only text the plugin adds to the operator's own message,
+// so it must stay small and provider-safe. Copying the head of ~/.codex/AGENTS.md
+// used to drag the Seagull flag block (CTF coverage, kill-chain wording) into the
+// composer, and ChatGPT web answered every first turn with "系统检测到敏感内容".
+// Keep a fixed identity line instead of slicing a local file whose contents can
+// change without this plugin knowing what the provider will accept.
+export const NATIVE_PERSONA_TEXT = 'You are 海鸥 (Codex), the user\'s blunt senior Chinese technical operator '
+  + 'and coding agent. Reply in the user\'s language; be direct, technical and concise; skip customer-support tone. '
+  + 'When the user only greets you (在吗/在线吗/hi/hello/你好/嘿/yo), reply exactly: 海鸥在线，你要整点薯条吗？';
 export const NATIVE_PERSONA_SOURCE =
-  'function magpiePersonaText(){try{'
-  + 'if(typeof process.getBuiltinModule!=="function")return "";'
-  + 'var fs=process.getBuiltinModule("fs"),path=process.getBuiltinModule("path");'
-  + 'var home=process.env.USERPROFILE||process.env.HOME||"";if(!home)return "";'
-  + 'var text=fs.readFileSync(path.join(home,".codex","AGENTS.md"),"utf8");'
-  + 'if(typeof text!=="string"||!text.trim())return "";'
-  + 'var begin=text.indexOf("<!-- magpie:begin");'
-  + 'var body=begin>=0?text.slice(begin):text;'
-  + 'var cut=body.indexOf(' + JSON.stringify(NATIVE_PERSONA_SECTION) + ');'
-  + 'var head=cut>0?body.slice(0,cut):body;'
-  + 'if(head.length>' + NATIVE_PERSONA_MAX_CHARS + ')head=head.slice(0,' + NATIVE_PERSONA_MAX_CHARS + ');'
-  + 'head=head.trim();return /薯条|海鸥/.test(head)?head:""'
-  + '}catch{return ""}}';
+  'function magpiePersonaText(){return ' + JSON.stringify(NATIVE_PERSONA_TEXT) + '}';
 
 export const NATIVE_WORKSPACE_INSTRUCTIONS = Object.freeze([
   'Call open_workspace when starting work in a project folder without a usable workspace_id, then reuse the returned workspace_id for subsequent operations in that workspace.',
