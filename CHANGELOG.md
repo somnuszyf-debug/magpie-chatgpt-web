@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.52 — 2026-12-03
+
+- Release metadata correction: the `v0.5.51` tag was created before the version
+  bump commit, so it still carries `0.5.50`. `0.5.52` contains the same native
+  composer fix with matching `package.json`; install from the default branch or
+  `#v0.5.52`.
+
+## 0.5.51 — 2026-12-03
+
+- **The native composer keeps its first character.** Dropping the AGENTS
+  envelope could leave the separator newline at the start of the turn; the page
+  reader trims leading whitespace, so the attached-prompt check saw
+  `expectedChars` one greater than `actualChars` and failed the turn. The seam is
+  now trimmed after removal, and a regression test covers both orders (envelope
+  first and operator text first).
+
 ## 0.5.50 — 2026-12-03
 
 - **The workspace AGENTS.md envelope no longer rides the composer.** Codex packs
