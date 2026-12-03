@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.50 — 2026-12-03
+
+- **The workspace AGENTS.md envelope no longer rides the composer.** Codex packs
+  the workspace instructions (including a 97 KB Library block) into the turn,
+  which left the browser input filled with the persona and workspace rules. The
+  whole `# AGENTS.md instructions … </INSTRUCTIONS>` envelope is now dropped
+  before the native route builds the page turn; the operator's own text and the
+  trusted `<environment_context>` survive. The persona still reaches the page
+  through the connector's `mcp_server_instructions`, not through every message.
+- **A clipped Library block is trimmed too.** When the closing marker is absent
+  because Codex clipped a large AGENTS.md, the block is cut at the next
+  `--- project-doc ---` separator, or at the trailing environment context.
+- Every native turn now logs one `nativeFit` line with counts only (composer
+  chars/tokens, instruction tokens, tool/image counts, whether the Library block
+  was omitted), so a slow or refused turn can be told apart from an oversized
+  composer without recording prompt text.
+- **Submitting no longer stalls on the send control.** The page path now clicks
+  the form's submit button inside the page and, if the composer still holds text
+  after 1.5 s, calls `form.requestSubmit()`; pressing Enter on the button remains
+  the last fallback. This fixes turns that sat in the composer until the 4-minute
+  turn timeout.
+- Covered by `test/native-budget.test.mjs`: the envelope is removed, the operator
+  text and environment context survive, and an unterminated block is trimmed.
+
 ## 0.5.49 — 2026-12-03
 
 - **The verification window can now actually be solved.** When a 403

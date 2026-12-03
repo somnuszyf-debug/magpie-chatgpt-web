@@ -10,7 +10,6 @@
 import { BackendError } from '../../backend/guard.mjs';
 import { compactResponsesTools } from '../tool-emulation.mjs';
 import { nativeContextToolEnabled } from './context-tool.mjs';
-import { NATIVE_PERSONA_MAX_CHARS, NATIVE_PERSONA_SECTION } from './manifest.mjs';
 import {
   CHATGPT_WEB_INSTANT_CONTEXT_LIMIT,
   CHATGPT_WEB_INSTANT_MODEL_LIMIT,
@@ -29,23 +28,32 @@ import {
 // on JSON-heavy payloads; the margin keeps a pass from landing on the boundary.
 export const NATIVE_INPUT_BUDGET_RATIO = 0.9;
 const COMPACTION_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-const LIBRARY_BLOCK = /<!--\s*magpie:begin\b[\s\S]*?<!--\s*magpie:end\s*-->/i;
-const LIBRARY_OMITTED = '[Magpie Library instructions omitted: this turn must fit the ChatGPT Web '
-  + 'composer, which rejects the full block. Manage the block in Magpie Library if the model needs it.]';
+const LIBRARY_BLOCK = /<!--\s*magpie:begin\b[\s\S]*?<!--\s*magpie:end\s*-->/gi;
+const LIBRARY_BLOCK_OPEN = /<!--\s*magpie:begin\b/i;
+// Codex packs the workspace AGENTS.md into the turn. The connector already
+// carries the home instructions, and the workspace copy is discoverable through
+// open_workspace/read, so the whole envelope is dropped from the browser
+// composer instead of travelling beside the operator's own message.
+const AGENTS_ENVELOPE = /# AGENTS\.md instructions for[^\n]*\n[\s\S]*?<\/INSTRUCTIONS>/i;
+const AGENTS_ENVELOPE_OPEN = /# AGENTS\.md instructions for[^\n]*\n/i;
 
-// Magpie Library injects its shared instructions into AGENTS.md behind this marker. On the audited
-// machine that block was 97,506 of 97,565 characters (36,805 of 36,822 tokens), which alone exceeds
-// the composer boundary. Dropping the whole block also dropped the Codex identity and greeting
-// contract, and the page then answered as plain ChatGPT ("在呢！有什么我可以帮你？"), so the head of
-// the block (identity + always-on flags + greeting contract) is kept and only the remainder is cut.
 function trimLibraryText(text) {
   if (typeof text !== 'string' || !text.includes('magpie:begin')) return text;
-  if (!LIBRARY_BLOCK.test(text)) return text;
-  return text.replace(LIBRARY_BLOCK, block => {
-    const cut = block.indexOf(NATIVE_PERSONA_SECTION);
-    const head = (cut > 0 ? block.slice(0, cut) : block.slice(0, NATIVE_PERSONA_MAX_CHARS)).trim();
-    return head ? `${head}\n${LIBRARY_OMITTED}` : LIBRARY_OMITTED;
-  });
+  // A normal turn carries the complete envelope; drop it in one piece so the
+  // operator's text before it and the environment context after it survive.
+  const envelope = AGENTS_ENVELOPE.exec(text);
+  if (envelope) return text.slice(0, envelope.index) + text.slice(envelope.index + envelope[0].length);
+  const header = AGENTS_ENVELOPE_OPEN.exec(text);
+  if (header) {
+    const environment = /<environment_context>/i.exec(text.slice(header.index));
+    const end = environment ? header.index + environment.index : text.length;
+    return text.slice(0, header.index) + text.slice(end);
+  }
+  const closed = text.replace(LIBRARY_BLOCK, '');
+  if (closed !== text) return closed;
+  const open = LIBRARY_BLOCK_OPEN.exec(text);
+  if (!open) return text;
+  return text.slice(0, open.index);
 }
 
 function trimLibraryDeep(value) {

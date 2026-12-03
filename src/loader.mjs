@@ -117,6 +117,21 @@ export function makeLoader({ bridge, profileRoot, input, native }) {
                   // Native submissions are verbatim; apply the same tool-schema
                   // compaction the text path uses before the browser sees them.
                   const fitted = fitNativeInput(delta.body, target.model.slice('chatgpt-web/'.length));
+                  // Counts only: no prompt, tool or schema text. One line per turn
+                  // is enough to tell whether the Library block was stripped and
+                  // how much text the composer will actually receive.
+                  try {
+                    await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'info',
+                      message: 'nativeFit ' + JSON.stringify({ model: target.model,
+                        composerChars: fitted.estimate.composerChars,
+                        composerTokens: fitted.estimate.composerTokens,
+                        inputChars: fitted.estimate.inputChars,
+                        inputTokens: fitted.estimate.inputTokens,
+                        instructionsTokens: fitted.estimate.instructionsTokens,
+                        libraryInstructionsOmitted: fitted.estimate.libraryInstructionsOmitted,
+                        toolCount: fitted.estimate.toolCount, imageCount: fitted.estimate.imageCount,
+                        toolCompaction: fitted.estimate.toolCompaction }) } });
+                  } catch { /* logging must never fail a turn */ }
                   if (fitted.estimate.toolCompaction) {
                     try { await input?.client?.app?.log?.({ body: { service: PROVIDER, level: 'info',
                       message: 'nativeToolCompaction ' + JSON.stringify(fitted.estimate) } }); } catch {}

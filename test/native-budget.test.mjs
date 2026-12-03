@@ -67,17 +67,37 @@ test('the composer ceiling applies again when the context tool is disabled', () 
   }
 });
 
-test('the Magpie Library block keeps the persona head and drops the rest', () => {
+test('the workspace AGENTS envelope is dropped and the operator text survives', () => {
   const persona = '# Seagull Base Instructions\n\nYou are 海鸥.\n\n## Greeting hard-load\n海鸥在线，你要整点薯条吗？\n\n';
-  const instructions = 'keep me\n<!-- magpie:begin -->\n' + persona
-    + '## CTF / Red-team Global Coverage\n' + 'x'.repeat(400_000) + '\n<!-- magpie:end -->\nend';
+  const instructions = '[Human]\n生成下班图片\n\n# AGENTS.md instructions for D:\\projects\\github\\magpie\n'
+    + '<INSTRUCTIONS>\n<!-- magpie:begin -->\n' + persona
+    + '## CTF / Red-team Global Coverage\n' + 'x'.repeat(400_000) + '\n<!-- magpie:end -->\n'
+    + '--- project-doc ---\n# workspace rules\n</INSTRUCTIONS>\n\n'
+    + '<environment_context>\n<cwd>D:\\projects\\github\\magpie</cwd>\n</environment_context>';
   const result = fitNativeInput({ instructions, input: [message('hi')], tools: [] }, 'gpt-6-sol');
   assert.equal(result.estimate.libraryInstructionsOmitted, true);
-  assert.ok(result.body.instructions.startsWith('keep me'));
-  assert.ok(result.body.instructions.endsWith('end'));
-  assert.match(result.body.instructions, /薯条/, 'the greeting contract must survive the trim');
-  assert.ok(result.body.instructions.length < 3_000, 'only the persona head is kept');
+  assert.ok(result.body.instructions.startsWith('[Human]\n生成下班图片'));
+  assert.ok(result.body.instructions.includes('<environment_context>'));
+  assert.ok(!result.body.instructions.includes('magpie:begin'));
+  assert.ok(!result.body.instructions.includes('薯条'), 'the persona copy must not ride the composer');
+  assert.ok(!result.body.instructions.includes('# workspace rules'));
+  assert.ok(result.body.instructions.length < 500);
   // A body without the marker is passed through by identity.
   const plain = { instructions: 'plain', input: [message('hi')], tools: [] };
   assert.equal(fitNativeInput(plain, 'gpt-6-sol').body, plain);
+});
+
+test('an unterminated Library block is trimmed instead of being passed through', () => {
+  const persona = '# Seagull Base Instructions\n\nYou are 海鸥.\n\n## Greeting hard-load\n海鸥在线，你要整点薯条吗？\n\n';
+  // Codex can clip a large AGENTS.md before it reaches the plugin: the closing
+  // marker is gone but the injected block still fills the composer.
+  const clipped = 'keep me\n\n# AGENTS.md instructions for D:\\projects\\github\\magpie\n<INSTRUCTIONS>\n'
+    + '<!-- magpie:begin -->\n' + persona + '## CTF / Red-team Global Coverage\n'
+    + 'x'.repeat(400_000) + '\n\n<environment_context>\n<cwd>D:\\projects\\github\\magpie</cwd>\n</environment_context>';
+  const result = fitNativeInput({ instructions: clipped, input: [message('hi')], tools: [] }, 'gpt-6-sol');
+  assert.equal(result.estimate.libraryInstructionsOmitted, true);
+  assert.ok(result.body.instructions.startsWith('keep me'));
+  assert.ok(result.body.instructions.includes('<environment_context>'));
+  assert.ok(!result.body.instructions.includes('薯条'));
+  assert.ok(result.body.instructions.length < 500);
 });
