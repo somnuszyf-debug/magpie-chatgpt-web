@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.53 — 2026-12-03
+
+- Added a privacy-safe diagnostic for the remaining composer mismatch: when the
+  attached prompt is not preserved, the log now carries lengths, the common
+  prefix, and the first twelve Unicode code points of both sides. No prompt text
+  is written. This identifies the character that is dropped when a page rebind
+  races the send.
+
 ## 0.5.52 — 2026-12-03
 
 - Release metadata correction: the `v0.5.51` tag was created before the version

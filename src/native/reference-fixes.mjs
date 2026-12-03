@@ -70,6 +70,11 @@ const clickSubmit = 'w=!1,C=Me((async()=>{'
   + 'else document.querySelector(\'form button[type="submit"]\')?.click()})}}'
   + 'catch(magpieFallbackError){if(g.aborted)throw magpieFallbackError}'
   + '})(),g)';
+const promptMismatch = 'throw new Zn(`ChatGPT composer did not preserve the complete prompt (expectedChars=${t.length}, actualChars=${o.length}, commonPrefixChars=${i})`)';
+const promptMismatchLogged = 'console.info("[chatgpt-web] nativePromptMismatch "+JSON.stringify({'
+  + 'expectedChars:t.length,actualChars:o.length,commonPrefixChars:i,'
+  + 'expectedHead:[...t.slice(0,12)].map(c=>c.codePointAt(0)),'
+  + 'actualHead:[...o.slice(0,12)].map(c=>c.codePointAt(0))}));' + promptMismatch;
 
 const patches = [
   ['plain/stage composer dispatch', plainDispatch,
@@ -97,6 +102,7 @@ const patches = [
       + 'let r=await sr(e,n,{settleMs:t.settleMs});t.signal?.throwIfAborted();return await bc(r,t)}'
       + 'catch(r){await t.onFailureBeforeCleanup?.(r);throw r}finally{await e.keyboard.press("Escape").catch(()=>{})}}'],
   ['submit button click before Enter fallback', enterSubmit, clickSubmit],
+  ['prompt mismatch diagnostics', promptMismatch, promptMismatchLogged],
 ];
 
 /** Apply once, after original checksum validation; return source or throw. */
